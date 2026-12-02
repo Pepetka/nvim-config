@@ -12,8 +12,8 @@ Personal Neovim configuration (Lua, Neovim 0.12+, `vim.pack`). Targets the live 
 - **Status/tab line:** `lualine.nvim` / local `tab-buffers.nvim` tabline
 - **Dashboard:** local `dashboard.nvim` (typed blocks, pure core, native rendering and theme lifecycle)
 - **Colorscheme:** `tokyonight.nvim` (transparent, follows the dotfiles theme engine via `${XDG_CONFIG_HOME:-~/.config}/theme/mode`; supports auto/dark/light policy upstream; terminal buffers inherit host ANSI colors)
-- **Formatter:** `conform.nvim` with Oxc, Bun, and `eslint_d`/`prettierd` support
-- **Linting:** native Oxlint LSP, Bun and ESLint buffer diagnostics, and `nvim-lint` for other languages
+- **Formatter:** `conform.nvim` with Oxc, Bun, ESLint fixes and project-configured `prettierd`
+- **Linting:** native Oxlint and ESLint LSP, Bun buffer diagnostics, and `nvim-lint` for other languages
 - **DAP:** `nvim-dap` + `nvim-dap-view` for JS/TS via `js-debug-adapter` and Go via `delve`
 - **Extras:** `leap.nvim`, `vim-tmux-navigator`, `nvim-bqf`, `todo-comments.nvim`, `mini.ai`, `mini.cursorword`
 - **Scrollbar:** `nvim-scrollbar` v2 (`refactor/v2` until release), native search, screen-line geometry, no minimap
@@ -35,7 +35,7 @@ Plugin groups in `lua/plugins/init.lua` load in order: `shared` → `core` → `
 - `lua/configs/*.lua` — per-plugin setup
 - `lsp/*.lua` — server configs loaded by `vim.lsp.config` in `lua/configs/lsp.lua`
 - `lua/utils/js_tools.lua` — shared per-project lint and formatter selection
-- `lua/utils/oxc_config.lua` / `lua/utils/oxlint.lua` — Oxc executables, language server and safe buffer fixes
+- `lua/utils/oxc_config.lua` / `lua/utils/js_lint_lsp.lua` — Oxc executables, JS lint servers and buffer fixes
 - `lua/configs/snacks_image.lua` — temporary fixes for private `snacks.image` lifecycle bugs
 - `lua/configs/theme.lua` — TokyoNight setup and system mode synchronization
 - `lua/utils/colors.lua` — explicit active palette snapshot and semantic color aliases
@@ -66,8 +66,11 @@ No build step. Package-info has focused Node and headless Neovim tests
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/theme.lua` — theme/watcher/ANSI regression tests
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/js_tools.lua` — project discovery,
   diagnostics, save-time fixes and range formatting. Requires Bun with `fmt`, Oxlint, Oxfmt and the installed
-  plugins. Native lint is exercised when the Bun on PATH supports it. Set `VITE_PLUS_NODE_MODULES` to a Vite+
+  plugins. To exercise ESLint on Bun without native lint, set `ESLINT_TEST_PACKAGE` to an installed ESLint 9+
+  package directory and install Mason's `eslint-lsp`. Set `VITE_PLUS_NODE_MODULES` to a Vite+
   installation's `node_modules` directory to exercise its real binaries.
+- `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/file_linters.lua` — Go package diagnostics,
+  Markdown configuration, unsaved Ruff diagnostics, shell syntax and EditorConfig, including duplicate process checks
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/ts_lsp.lua` — TypeScript version ranges,
   project boundaries and missing compiler handling
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/dashboard.lua` — dashboard layout snapshots and seasonal content
@@ -108,7 +111,7 @@ and a private metadata cache; custom Yarn network hooks use the manager CLI for 
 ### LSP Servers
 
 `mason-lspconfig` installs:
-`vtsls`, `tsc` (native TypeScript binary), `oxlint`, `gopls`, `html`, `cssls`, `jsonls`, `yamlls`, `lua_ls`, `svelte`, `prismals`, `tailwindcss`, `cssmodules_ls`, `css_variables`.
+`vtsls`, `tsc` (native TypeScript binary), `oxlint`, `eslint`, `gopls`, `html`, `cssls`, `jsonls`, `yamlls`, `lua_ls`, `svelte`, `prismals`, `tailwindcss`, `cssmodules_ls`, `css_variables`.
 
 `lua/utils/ts_lsp.lua` selects `vtsls` or the native server (`tsgo` config) per project.
 The host enables both TS configs and Oxlint. Mason enables the remaining installed servers.
@@ -133,10 +136,12 @@ independently of the TS server. Its Tree-sitter integration finds the active tem
 `conform.nvim` in `lua/configs/conform.lua`:
 
 - Lua: `stylua`
-- Go: `goimports` / `gofmt`
+- Go: `goimports` then `gofumpt`. Module and workspace files prefer `gopls`.
 - Python: `ruff_format` / `black`
-- JS/TS/JSX/TSX use `oxlint`, `bun lint` fixes, or `eslint_d`, followed by `oxfmt`, `bun fmt`, or `prettierd`.
-- Svelte uses the same formatters and supports fixes via `oxlint` or `eslint_d`.
+- JS/TS/JSX/TSX use Oxlint LSP, `bun lint` fixes, or ESLint LSP, followed by `oxfmt`, `bun fmt`, or `prettierd`.
+- Svelte uses project-local Oxfmt with a reachable Svelte 5+ compiler, Bun, or the Svelte LSP formatter.
+  Oxfmt handles its own Svelte opt-in, overrides and ignores. The Svelte server resolves the project's Prettier
+  settings and supplies a compatible Svelte parser. Oxlint or configured ESLint can fix the buffer first.
 - CSS/SCSS/HTML/YAML/Markdown/JSON/JSONC use `oxfmt`, `bun fmt`, or `prettierd`. JSON can also use `jq`.
 - TOML in Bun projects uses `oxfmt` or `bun fmt`.
 - Shell: `shfmt`
@@ -150,19 +155,20 @@ re-enable globally with `:FormatEnable` or for one buffer with `:FormatEnable!`.
 
 The host selects the JS linter per buffer. Other filetypes use `nvim-lint`.
 
-- JS/TS/JSX/TSX use `oxlint`, `bun lint`, or `eslint_d`. Svelte uses `oxlint` or `eslint_d`.
+- JS/TS/JSX/TSX use Oxlint LSP, `bun lint`, or ESLint LSP. Svelte uses Oxlint or ESLint LSP.
 - Go: `golangci-lint`
 - Python: `ruff`
 - Markdown: `markdownlint`
-- Shell: `shellcheck`
+- Shell: ShellCheck for sh/bash and `zsh -fn` syntax checks for zsh
 
 Project discovery stops at the closest Git root or package-manager lockfile. Each Oxc tool uses its nearest
 standalone or Vite+ config, with standalone configs taking precedence in the same directory. A workspace
 manifest can supply the Vite+ dependency. Oxlint receives the buffer's real URI and applies safe LSP edits
-before formatting. Bun projects with ESLint configured use `eslint_d` when native Bun lint is unavailable.
+before formatting. An ESLint config file or `package.json#eslintConfig` enables the ESLint server in ordinary
+projects and when native Bun lint is unavailable. It uses the project's flat or legacy configuration.
 
-CLI diagnostics refresh after reads, writes and edits. Changing project configuration reselects the linter
-for open buffers. Files in `node_modules/` are skipped.
+Go and ShellCheck read saved files on open and write. Stdin linters check edited buffers once per version.
+Saving a supported project config refreshes affected open buffers. Files in `node_modules/` are skipped.
 
 ## Critical Keymaps
 

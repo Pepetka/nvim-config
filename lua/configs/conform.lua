@@ -3,31 +3,45 @@ local map = vim.keymap.set
 local map_opts = require("utils.map_opts")
 local bun = require("utils.bun")
 local tools = require("utils.js_tools")
+local lint_lsp = require("utils.js_lint_lsp")
 
 local function js_formatters(bufnr)
   local project = tools.for_buffer(bufnr)
-  local formatters = { tools.formatter(project) or "prettierd" }
-  local lint = tools.linter(project, vim.bo[bufnr].filetype)
+  local ft = vim.bo[bufnr].filetype
+  local formatter = tools.formatter(project, ft)
+  local formatters = { formatter, lsp_format = "never" }
+  local lint = tools.linter(project, ft)
   if lint then
     table.insert(formatters, 1, lint == "bun_lint" and "bun_lint_fix" or lint)
-    if lint == "oxlint" then
-      formatters.timeout_ms = 3000
-    end
+  end
+  if ft == "svelte" and not formatter then
+    formatters.lsp_format, formatters.name = "last", "svelte"
+  end
+  if lint == "eslint" then
+    formatters.timeout_ms = 5000
+  elseif lint == "oxlint" or formatter == "prettierd" or ft == "svelte" then
+    formatters.timeout_ms = 3000
   end
   return formatters
 end
 
 local function prettier_formatter(bufnr)
-  return { tools.formatter(tools.for_buffer(bufnr)) or "prettierd" }
+  local name = tools.formatter(tools.for_buffer(bufnr))
+  return { name, lsp_format = "never", timeout_ms = name == "prettierd" and 3000 or nil }
 end
 
 local function bun_formatter(bufnr)
-  local root = tools.for_buffer(bufnr).bun_root
+  local project = tools.for_buffer(bufnr)
+  local root = project.bun_root
   local command = root and bun.command("fmt")
   if command then
+    local args = { "fmt", "--no-script", "--stdin-filepath", "$FILENAME" }
+    if not project.prettier and not project.oxfmt then
+      args[#args + 1] = "--no-config"
+    end
     return {
       command = command,
-      args = { "fmt", "--no-script", "--stdin-filepath", "$FILENAME" },
+      args = args,
       cwd = function()
         return root
       end,
@@ -42,7 +56,7 @@ local function bun_lint_fixer(bufnr)
       format = function(_, ctx, lines, callback)
         local eol = vim.bo[ctx.buf].eol
         local input = table.concat(lines, "\n") .. (eol and "\n" or "")
-        tools.run_lint("bun_lint", project, ctx.filename, input, true, function(err, stdout)
+        bun.lint(project.bun_root, ctx.filename, input, true, function(err, stdout)
           if err then
             return callback(err)
           end
@@ -79,20 +93,27 @@ end
 local formatters_by_ft = {
   lua = { "stylua" },
   go = { "goimports", "gofumpt" },
-  python = { "ruff_format", "black", stop_after_first = true },
+  gomod = { "trim_whitespace", lsp_format = "prefer", name = "gopls" },
+  gowork = { "trim_whitespace", lsp_format = "prefer", name = "gopls" },
+  python = { "ruff_format", "black", stop_after_first = true, timeout_ms = 2000 },
   css = prettier_formatter,
   scss = prettier_formatter,
   html = prettier_formatter,
   json = function(bufnr)
-    local tool = tools.formatter(tools.for_buffer(bufnr))
-    return tool and { tool } or { "jq", "prettierd", stop_after_first = true }
+    local formatters = prettier_formatter(bufnr)
+    if not formatters[1] or formatters[1] == "prettierd" then
+      table.insert(formatters, 1, "jq")
+      formatters.stop_after_first = true
+    end
+    return formatters
   end,
   jsonc = prettier_formatter,
   yaml = prettier_formatter,
   markdown = prettier_formatter,
   toml = function(bufnr)
     local project = tools.for_buffer(bufnr)
-    return { project.bun_root and tools.formatter(project) or "trim_whitespace" }
+    local formatter = project.bun_root and tools.formatter(project)
+    return { (formatter == "oxfmt" or formatter == "bun_fmt") and formatter or "trim_whitespace" }
   end,
   sh = { "shfmt" },
   bash = { "shfmt" },
@@ -101,6 +122,26 @@ local formatters_by_ft = {
 }
 for _, ft in ipairs(tools.filetypes) do
   formatters_by_ft[ft] = js_formatters
+end
+
+local function await_lsp_formatter(buf, name)
+  if not vim.lsp.is_enabled(name) then
+    return
+  end
+  local filter = { name = name, bufnr = buf, _uninitialized = true }
+  local client = vim.lsp.get_clients(filter)[1]
+  if not client then
+    -- FileType may have scheduled the native client start immediately before :write.
+    vim.wait(50, function()
+      client = vim.lsp.get_clients(filter)[1]
+      return client ~= nil
+    end, 5)
+  end
+  if client and not client.initialized then
+    vim.wait(3000, function()
+      return client.initialized or client:is_stopped()
+    end, 10)
+  end
 end
 
 conform.setup({
@@ -121,18 +162,22 @@ conform.setup({
     if vim.g.disable_autoformat or vim.b[bufnr].disable_autoformat then
       return
     end
-    return { lsp_format = "fallback" }
+    local ft = vim.bo[bufnr].filetype
+    if ft == "svelte" and not tools.formatter(tools.for_buffer(bufnr), ft) then
+      await_lsp_formatter(bufnr, "svelte")
+    elseif ft == "gomod" or ft == "gowork" then
+      await_lsp_formatter(bufnr, "gopls")
+    end
+    return {}
   end,
 
   formatters = {
-    oxlint = require("utils.oxlint").fixer,
+    oxlint = lint_lsp.fixer("oxlint"),
+    eslint = lint_lsp.fixer("eslint"),
     oxfmt = project_formatter("oxfmt"),
-    eslint_d = project_formatter("eslint"),
+    prettierd = project_formatter("prettier"),
     bun_fmt = bun_formatter,
     bun_lint_fix = bun_lint_fixer,
-    shfmt = {
-      prepend_args = { "-i", "2" },
-    },
   },
 
   notify_on_error = true,

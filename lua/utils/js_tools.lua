@@ -16,23 +16,39 @@ local configs = {
   oxfmt = config_names("oxfmt", { ".oxfmtrc.json", ".oxfmtrc.jsonc" }),
 }
 local vite_configs = config_names("vite", {})
-local eslint_configs = config_names("eslint", {
+local eslint_flat = config_names("eslint", {})
+local eslint_legacy = {
   ".eslintrc",
   ".eslintrc.js",
   ".eslintrc.cjs",
   ".eslintrc.json",
   ".eslintrc.yaml",
   ".eslintrc.yml",
-})
-local markers = { ["package.json"] = true, ["bunfig.toml"] = true }
-for _, names in ipairs({ project.lockfiles, configs.oxlint, configs.oxfmt, vite_configs, eslint_configs }) do
+}
+local prettier_configs = config_names("prettier", { ".prettierrc" })
+for _, ext in ipairs({ "json", "json5", "yaml", "yml", "toml", "js", "cjs", "mjs", "ts", "cts", "mts" }) do
+  prettier_configs[#prettier_configs + 1] = ".prettierrc." .. ext
+end
+local markers = { ["package.json"] = "lint", ["bunfig.toml"] = "lint", [".eslintignore"] = "lint" }
+for _, names in ipairs({
+  project.lockfiles,
+  configs.oxlint,
+  vite_configs,
+  eslint_flat,
+  eslint_legacy,
+}) do
   for _, name in ipairs(names) do
-    markers[name] = true
+    markers[name] = "lint"
+  end
+end
+for _, names in ipairs({ configs.oxfmt, prettier_configs }) do
+  for _, name in ipairs(names) do
+    markers[name] = "format"
   end
 end
 
-function M.is_marker(name)
-  return markers[name] == true
+function M.marker(name)
+  return markers[name]
 end
 
 local function contains_file(entries, names)
@@ -58,13 +74,15 @@ end
 ---@field oxfmt? JsTool
 ---@field bun_root? string
 ---@field eslint? JsTool
+---@field prettier? JsTool
+---@field svelte_oxfmt? boolean
 
 ---@return JsProjectTools
 local function discover(dir)
   local boundary = project.boundary(dir)
   local dirs = project.directories(dir, boundary)
   local result, roots, vite_plus = {}, {}, false
-  local eslint_root
+  local eslint_root, flat, prettier_root
   for i = #dirs, 1, -1 do
     local path = dirs[i]
     local entries = {}
@@ -89,15 +107,31 @@ local function discover(dir)
     elseif entries["bunfig.toml"] or entries["bun.lock"] or entries["bun.lockb"] then
       result.bun_root = path
     end
-    if contains_file(entries, eslint_configs) or manifest.eslintConfig or declares(manifest, "eslint") then
-      eslint_root = path
+    if contains_file(entries, eslint_flat) then
+      eslint_root, flat = path, true
+    elseif contains_file(entries, eslint_legacy) or type(manifest.eslintConfig) == "table" then
+      eslint_root, flat = path, false
+    end
+    if
+      contains_file(entries, prettier_configs)
+      or type(manifest.prettier) == "table"
+      or type(manifest.prettier) == "string"
+    then
+      prettier_root = path
     end
   end
   for tool, config in pairs(roots) do
     result[tool] = oxc.tool(tool, config.root, boundary, config.vite)
   end
   if eslint_root then
-    result.eslint = { root = eslint_root, command = project.executable("eslint_d", eslint_root, boundary) }
+    result.eslint = {
+      root = eslint_root,
+      command = project.executable("vscode-eslint-language-server", eslint_root, boundary),
+      flat = flat,
+    }
+  end
+  if prettier_root then
+    result.prettier = { root = prettier_root, command = project.executable("prettierd", dir, boundary) }
   end
   return result
 end
@@ -132,47 +166,36 @@ function M.linter(tools, filetype)
     if bun.command("lint") then
       return "bun_lint"
     end
-    if not tools.eslint then
-      return
-    end
   end
-  return "eslint_d"
+  return tools.eslint and "eslint" or nil
 end
 
-function M.formatter(tools)
-  if tools.oxfmt then
+local function svelte_compiler(tool)
+  -- Oxfmt loads svelte/compiler relative to its own installation.
+  local binary = tool.command ~= "oxfmt" and vim.uv.fs_realpath(tool.command)
+  if not binary then
+    return false
+  end
+  for dir in vim.fs.parents(binary) do
+    local path = vim.fs.joinpath(dir, "node_modules", "svelte", "package.json")
+    local manifest = vim.uv.fs_stat(path) and project.read_json(path)
+    if manifest then
+      return (tonumber(tostring(manifest.version):match("^%d+") or "") or 0) >= 5
+    end
+  end
+end
+
+function M.formatter(tools, filetype)
+  if tools.oxfmt and filetype == "svelte" and tools.svelte_oxfmt == nil then
+    tools.svelte_oxfmt = svelte_compiler(tools.oxfmt) or false
+  end
+  if tools.oxfmt and (filetype ~= "svelte" or tools.svelte_oxfmt) then
     return "oxfmt"
   elseif tools.bun_root and bun.command("fmt") then
     return "bun_fmt"
+  elseif tools.prettier and filetype ~= "svelte" then
+    return "prettierd"
   end
-end
-
-function M.run_lint(name, tools, filename, input, fix, callback)
-  local args, cwd, label
-  if name == "bun_lint" then
-    args, cwd, label = bun.lint_args(filename, fix), tools.bun_root, "bun lint"
-  else
-    local eslint = tools.eslint
-    cwd = eslint and eslint.root or vim.fn.getcwd()
-    local command = eslint and eslint.command or project.executable("eslint_d", cwd, cwd)
-    args, label = { command, "--format", "json", "--stdin", "--stdin-filename", filename }, "eslint_d"
-  end
-  if not args[1] or vim.fn.executable(args[1]) == 0 then
-    callback(label .. " executable not found")
-    return
-  end
-  return vim.system(
-    args,
-    { stdin = input, cwd = cwd, text = true },
-    vim.schedule_wrap(function(result)
-      local stdout = result.stdout or ""
-      if result.code ~= 0 and (result.code ~= 1 or vim.trim(stdout) == "") then
-        local message = vim.trim((result.stderr or "") .. "\n" .. stdout)
-        return callback(message ~= "" and message or label .. " exited with code " .. result.code)
-      end
-      return callback(nil, stdout)
-    end)
-  )
 end
 
 return M

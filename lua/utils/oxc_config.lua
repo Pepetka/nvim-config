@@ -14,6 +14,7 @@ end
 ---@field root string
 ---@field command string
 ---@field env? table<string,string>
+---@field flat? boolean
 
 ---@return JsTool
 function M.tool(name, root, boundary, vite_plus)

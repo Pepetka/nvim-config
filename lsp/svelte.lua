@@ -1,6 +1,8 @@
 ---@type vim.lsp.Config
 return {
-  cmd = { "svelteserver", "--stdio" },
+  cmd = function(dispatchers, config)
+    return vim.lsp.rpc.start({ "svelteserver", "--stdio" }, dispatchers, { cwd = config.root_dir })
+  end,
   filetypes = { "svelte" },
   root_markers = { "package.json", ".git" },
   settings = {

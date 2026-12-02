@@ -51,40 +51,84 @@ local ok, err = xpcall(function()
   assert(help.code == 0 and help.stdout:match("\n[ \t]+fmt[ \t]"), "Bun with fmt is required")
   local native_lint = help.stdout:match("\n[ \t]+lint[ \t]") ~= nil
   put("repo/.git/HEAD")
+  put("outer/.prettierrc", "{}")
+  put("outer/.eslintrc.json", "{}")
+  put("outer/plain/.git/HEAD")
+  put("outer/plain/package.json", '{"devDependencies":{"eslint":"10","prettier":"3"}}')
+  local plain = put("outer/plain/src/index.js", "let value={x:1}")
+  local plain_buf = open(plain, "javascript")
+  assert(vim.tbl_isempty(conform.list_formatters_for_buffer(plain_buf)), "tools leaked into nested Git project")
+  vim.cmd.write()
+  assert(vim.fn.readfile(plain)[1] == "let value={x:1}", "unconfigured source changed on save")
+  put("outer/plain/src/package.json", '{"prettier":{}}')
+  require("utils.js_tools").clear()
+  assert(vim.deep_equal(conform.list_formatters_for_buffer(plain_buf), { "prettierd" }), "package.json prettier")
+  local svelte = open(put("outer/plain/src/App.svelte", "<p>Hello</p>"), "svelte")
+  assert(vim.tbl_isempty(conform.list_formatters_for_buffer(svelte)), "Svelte requires a capable formatter")
   put("repo/package.json", '{"devDependencies":{"vite-plus":"1"}}')
   put("repo/vite.config.ts", "export default {}")
   put("repo/child/.git/HEAD")
   put("repo/child/bun.lock")
   put("repo/child/package.json", '{"name":"child"}')
-  local eslint_config = put("repo/child/eslint.config.cjs", "module.exports = [{rules:{'no-var':'error'}}]")
-  if not native_lint then
-    local eslint = put(
-      "repo/child/node_modules/.bin/eslint_d",
-      "#!/bin/sh",
-      "test -f eslint.config.cjs || exit 2",
-      'if [ "$1" = --fix-to-stdout ]; then sed "s/var value/const value/"; else cat >/dev/null',
-      [[echo '[{"messages":[{"message":"ESLint fallback","severity":2,"line":1,"column":1}]}]'; fi]]
-    )
-    assert(vim.uv.fs_chmod(eslint, 493))
+  local eslint_config = put(
+    "repo/child/eslint.config.cjs",
+    "module.exports = [{ignores:['**/ignored.ts']},{files:['**/*.ts'],rules:{'prefer-const':'error'}}]"
+  )
+  local pkg = vim.env.ESLINT_TEST_PACKAGE
+  if not native_lint and pkg then
+    vim.fn.mkdir(root .. "/repo/child/node_modules", "p")
+    assert(vim.uv.fs_symlink(pkg, root .. "/repo/child/node_modules/eslint", { dir = true }))
   end
-  local name = put("repo/child/src/index.ts", "export const value = 0;")
+  local name = put("repo/child/src/index.ts", "let value=1; console.log(value);")
   local buf = open(name)
-  local expected_lint = native_lint and "bun_lint_fix" or "eslint_d"
+  local expected_lint = native_lint and "bun_lint_fix" or "eslint"
   local formatters = conform.list_formatters_for_buffer(buf)
   assert(vim.deep_equal(formatters, { expected_lint, "bun_fmt" }), vim.inspect(formatters))
-  if not native_lint then
-    change(buf, "var value=1;")
+  if not native_lint and pkg then
+    vim.cmd.write()
+    assert(vim.fn.readfile(name)[1] == "const value = 1;", "first save must apply ESLint fixes before Bun formatting")
+    change(buf, "let next=2; console.log(next);")
     expect(function()
-      return has_message(buf, "eslint fallback")
+      return has_message(buf, "never reassigned")
     end, "project ESLint diagnostics")
     vim.cmd.write()
-    assert(vim.fn.readfile(name)[1] == "const value = 1;", "project ESLint fix followed by Bun formatting")
+    assert(vim.fn.readfile(name)[1] == "const next = 2;", "project ESLint fix followed by Bun formatting")
+    local ignored = put("repo/child/src/ignored.ts", "let untouched=1; console.log(untouched);")
+    open(ignored)
+    vim.cmd.write()
+    assert(vim.fn.readfile(ignored)[1] == "let untouched = 1;", "ESLint fixed an ignored path")
+    local second = open(put("repo/child/src/second.ts", "let left=1; console.log(left);"))
+    expect(function()
+      return has_message(second, "never reassigned")
+    end, "ESLint diagnostics in a second buffer")
+    local clients = vim.lsp.get_clients({ name = "eslint", bufnr = second })
+    assert(#clients == 1 and clients[1].attached_buffers[buf], "one ESLint client per root")
+    change(second, "let first=1;", "", "let last=2;", "", "console.log(first,last);")
+    local done, format_error
+    conform.format({ async = true, bufnr = second, range = { start = { 1, 0 }, ["end"] = { 1, 12 } } }, function(e)
+      done, format_error = true, e
+    end)
+    expect(function()
+      return done
+    end, "ESLint async range timed out")
+    local lines = api.nvim_buf_get_lines(second, 0, -1, false)
+    assert(not format_error and lines[1] == "const first = 1;" and lines[3] == "let last=2;", vim.inspect(lines))
+    local config = open(eslint_config, "javascript")
+    change(config, "module.exports = [{files:['**/*.ts'],rules:{'prefer-const':'off'}}]")
+    vim.cmd.write()
+    expect(function()
+      return not has_message(second, "never reassigned")
+    end, "ESLint config written while a buffer is open")
+  elseif not native_lint then
+    print("Set ESLINT_TEST_PACKAGE to run the ESLint LSP integration")
   end
 
   put("bare/bun.lock")
   local bare = open(put("bare/index.ts", "export {}"))
   local bare_tools = native_lint and { "bun_lint_fix", "bun_fmt" } or { "bun_fmt" }
   assert(vim.deep_equal(conform.list_formatters_for_buffer(bare), bare_tools), "Bun without ESLint")
+  local bare_svelte = open(put("bare/App.svelte", "<p>Hello</p>"), "svelte")
+  assert(vim.deep_equal(conform.list_formatters_for_buffer(bare_svelte), { "bun_fmt" }), "bare Bun Svelte")
   put("mixed/bun.lock")
   put("mixed/.oxfmtrc.json", "{}")
   local mixed = open(put("mixed/index.ts", "export {}"))

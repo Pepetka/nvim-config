@@ -25,7 +25,7 @@ function M.command(tool)
   return supported[binary][tool] and exe or nil
 end
 
-function M.lint_args(filename, fix)
+function M.lint(root, filename, input, fix, callback)
   local args = {
     M.command("lint"),
     "lint",
@@ -42,7 +42,18 @@ function M.lint_args(filename, fix)
   if fix then
     args[#args + 1] = "--fix-dry-run"
   end
-  return args
+  return vim.system(
+    args,
+    { stdin = input, cwd = root, text = true },
+    vim.schedule_wrap(function(result)
+      local stdout = result.stdout or ""
+      if result.code ~= 0 and (result.code ~= 1 or vim.trim(stdout) == "") then
+        local message = vim.trim((result.stderr or "") .. "\n" .. stdout)
+        return callback(message ~= "" and message or "bun lint exited with code " .. result.code)
+      end
+      callback(nil, stdout)
+    end)
+  )
 end
 
 return M

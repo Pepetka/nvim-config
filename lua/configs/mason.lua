@@ -17,6 +17,7 @@ local servers = {
   "vtsls",
   "tsc",
   "oxlint",
+  "eslint",
   "gopls",
   "cssls",
   "jsonls",
@@ -52,7 +53,7 @@ end
 mason_lsp.setup({
   ensure_installed = servers,
   automatic_enable = {
-    exclude = { "vtsls", "tsgo", "tsc", "oxlint" },
+    exclude = { "vtsls", "tsgo", "tsc", "oxlint", "eslint" },
   },
 })
 

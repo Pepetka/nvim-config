@@ -157,9 +157,9 @@ Most linters and formatters can also be installed through `:Mason` after first l
 | `ruff`                               | Python formatting and linting                                     |
 | `jq`                                 | JSON formatting fallback                                          |
 | `shfmt`, `shellcheck`                | Shell formatting and linting                                      |
-| `prettier`, `eslint_d`               | JS/TS/CSS formatting and linting fallback                         |
+| `prettierd`, Mason `eslint-lsp`     | Project-configured Prettier and ESLint                             |
 | `oxlint`, `oxfmt`                    | Preferred JS/TS linter and formatter when Oxc configs are present |
-| `markdownlint` / `markdownlint-cli2` | Markdown linting                                                  |
+| `markdownlint` (markdownlint-cli)    | Markdown linting                                                  |
 
 #### Debug adapters
 
@@ -233,11 +233,11 @@ Install it first (or alongside this config) for the best results.
    Auto-format on save is enabled by default. Toggle it globally with `:FormatDisable` / `:FormatEnable`,
    or per-buffer with `:FormatDisable!` / `:FormatEnable!`.
 
-   Oxc and Bun use the closest Git root or package-manager lockfile as the project boundary. Standalone Oxc
-   configs and Vite+ workspaces select Oxlint and Oxfmt independently. Oxlint's language server checks
-   unsaved buffers, honors filename-specific ignore rules, and applies safe fixes before formatting.
-   Bun projects use `bun fmt` and, when available, `bun lint` with `bunfig.toml`. Projects configured for
-   ESLint keep `eslint_d` diagnostics and fixes on Bun versions without native lint.
+   The closest Git root or package-manager lockfile bounds JS tool selection. Standalone Oxc configs and Vite+
+   workspaces select Oxlint and Oxfmt independently. Bun projects use `bun fmt` and, when available, `bun lint`.
+   An ESLint config enables the ESLint language server with the project's ESLint library. Oxlint and ESLint
+   check unsaved buffers and apply fixes before formatting. A Prettier config enables `prettierd`.
+   Svelte uses compatible project-local Oxfmt, Bun, or the Svelte language server's Prettier integration.
 
 5. Run `:checkhealth` to verify that external dependencies are detected correctly.
 
@@ -258,7 +258,7 @@ languages have LSP, Treesitter, and formatting/linting support out of the box:
 | Lua                 | `lua_ls`                              |                                                   |
 | Python              | `ruff`                                | Via Mason / system `ruff`                         |
 | Prisma              | `prismals`                            |                                                   |
-| Shell (sh/bash/zsh) | —                                     | `shfmt` + `shellcheck`                            |
+| Shell (sh/bash/zsh) | —                                     | `shfmt`, ShellCheck for sh/bash, `zsh -fn` for zsh |
 | Markdown            | —                                     | `markdownlint`                                    |
 | Rust                | —                                     | Treesitter support                                |
 | YAML / TOML / XML   | —                                     | Treesitter support                                |
@@ -395,7 +395,7 @@ For the full list, see `lua/mappings.lua` and `lua/configs/*.lua`.
 
 - [ ] Install a Nerd Font and use it in your terminal.
 - [ ] Install `rg`, `fd`, `bat`, and `fzf` for the best `fzf-lua` experience.
-- [ ] Open `:Mason` and install the linters and formatters you need (`prettierd`, `eslint_d`, `stylua`, `shfmt`, etc.).
+- [ ] Open `:Mason` and install the linters and formatters you need (`prettierd`, `stylua`, `shfmt`, etc.).
 - [ ] If you plan to debug JS/TS, install `js-debug-adapter` via `:Mason`.
 - [ ] Verify that the lsp and treesitter parsers were installed automatically (run `:LspInfo` and `:checkhealth nvim-treesitter`).
 - [ ] On macOS run `theme install` from the matching dotfiles; use `theme auto`, `theme dark` or `theme light`. Authorize the Ghostty helper once with `theme authorize` for live terminal reload.
