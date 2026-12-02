@@ -224,7 +224,7 @@ Install it first (or alongside this config) for the best results.
 
 4. The language servers listed in `lua/configs/mason.lua` will be auto-installed by `mason-lspconfig` on first launch.
    Treesitter parsers for the configured languages are also auto-installed.
-   Linters, formatters, and DAP adapters are not auto-installed — open Mason and install the ones you need manually:
+   Open Mason to install additional linters, formatters and DAP adapters manually:
 
    ```vim
    :Mason
@@ -232,6 +232,12 @@ Install it first (or alongside this config) for the best results.
 
    Auto-format on save is enabled by default. Toggle it globally with `:FormatDisable` / `:FormatEnable`,
    or per-buffer with `:FormatDisable!` / `:FormatEnable!`.
+
+   Oxc and Bun use the closest Git root or package-manager lockfile as the project boundary. Standalone Oxc
+   configs and Vite+ workspaces select Oxlint and Oxfmt independently. Oxlint's language server checks
+   unsaved buffers, honors filename-specific ignore rules, and applies safe fixes before formatting.
+   Bun projects use `bun fmt` and, when available, `bun lint` with `bunfig.toml`. Projects configured for
+   ESLint keep `eslint_d` diagnostics and fixes on Bun versions without native lint.
 
 5. Run `:checkhealth` to verify that external dependencies are detected correctly.
 
@@ -264,9 +270,11 @@ Hidden CSS buffers stay in memory; CSS diagnostics are disabled for these genera
 `K` shows CSS hover documentation inside templates and regular LSP documentation inside `${...}`.
 Object styles rely on the library's TypeScript types.
 
-Svelte projects use `vtsls` for tsserver plugin support. Other projects use the
-native server when a local TypeScript 7 compiler (including an npm alias) or `tsgo` is available;
-otherwise they use `vtsls`. `:TsLspSwitch` overrides the choice for the current project during this
+The native server (`tsgo`) is the default, including for TypeScript 6 and projects with no known TypeScript
+version. An installed TypeScript below 6 or a declared range that requires it selects `vtsls`. The native
+server uses a local TypeScript 7+ or `tsgo` binary when available, with Mason's `tsc` as the fallback.
+If the native executable is missing, Neovim reports the installation command once for that project.
+`:TsLspSwitch` overrides the choice for the current project during this
 Neovim session, `:TsLspAuto` restores automatic selection, and `:TsLspInfo` shows the chosen server and command.
 
 Additional Treesitter parsers are installed for syntax highlighting and folding.
@@ -282,7 +290,7 @@ a stylesheet with `@import "tailwindcss"`; no Tailwind or PostCSS config file is
 - **Native LSP** configured via `vim.lsp.config`, with Mason for server installation
 - **Completion** powered by `blink.cmp`
 - **Fuzzy finding** with `fzf-lua` for files, grep, git, buffers, and more
-- **Formatting and linting** via `conform.nvim` and `nvim-lint`, with automatic Oxc detection
+- **Formatting and linting** via `conform.nvim` and `nvim-lint`, with automatic Oxc and Bun detection
 - **Git integration** with `gitsigns.nvim` and `diffview-plus.nvim`
 - **Debugging** for JS/TS using `nvim-dap` and `nvim-dap-view`
 - **Transparent TokyoNight** theme following the shared engine's effective mode, preserving foregrounds and highlight styles

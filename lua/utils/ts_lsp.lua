@@ -1,46 +1,15 @@
 local M = {}
+local project = require("utils.js_project")
 
-local root_markers = {
-  "package.json",
-  "tsconfig.json",
-  "jsconfig.json",
-  "pnpm-lock.yaml",
-  "yarn.lock",
-  "package-lock.json",
-  "bun.lock",
-  "bun.lockb",
-  ".git",
-}
-
+local lockfiles = project.lockfiles
+local root_markers = vim.list_extend({ "package.json", "tsconfig.json", "jsconfig.json" }, lockfiles)
+root_markers[#root_markers + 1] = ".git"
 local overrides = {}
 local project_cache = {}
 local CACHE_MS = 30 * 1000
 
-local function read_json(path)
-  local ok, lines = pcall(vim.fn.readfile, path)
-  if not ok then
-    return nil
-  end
-  local decoded, data = pcall(vim.json.decode, table.concat(lines, "\n"))
-  return decoded and type(data) == "table" and data or nil
-end
-
 local function project_dirs(root)
-  local dirs = {}
-  local git_root = vim.fs.root(root, { ".git" })
-  local dir = root
-  while dir do
-    dirs[#dirs + 1] = dir
-    if dir == (git_root or root) then
-      break
-    end
-    local parent = vim.fs.dirname(dir)
-    if parent == dir then
-      break
-    end
-    dir = parent
-  end
-  return dirs
+  return project.directories(root, project.boundary(root) or root)
 end
 
 function M.root(bufnr)
@@ -48,30 +17,99 @@ function M.root(bufnr)
   return name ~= "" and vim.fs.root(name, { root_markers }) or nil
 end
 
-local function native_project_command(root)
-  for _, dir in ipairs(project_dirs(root)) do
-    local tsc = vim.fs.joinpath(dir, "node_modules", ".bin", "tsc")
-    local resolved_tsc = vim.uv.fs_realpath(tsc)
-    local typescript = resolved_tsc
-      and read_json(vim.fs.joinpath(vim.fs.dirname(vim.fs.dirname(resolved_tsc)), "package.json"))
-    if not typescript then
-      typescript = read_json(vim.fs.joinpath(dir, "node_modules", "typescript", "package.json"))
+local function range_server(spec)
+  if type(spec) ~= "string" then
+    return
+  end
+  local choice
+  for _, alternative in ipairs(vim.split(spec:match("^npm:.+@(.+)$") or spec, "||", { plain = true })) do
+    local range
+    alternative = vim.trim(alternative):gsub("([<>~=^]+)%s+", "%1"):gsub("^(%S+)%s+%-%s+(%S+)$", ">=%1 <=%2")
+    for token in alternative:gmatch("%S+") do
+      local part = token:match("^[<>~=^]*v?[%dxX*][%w.*+%-]*$") and vim.version.range(token)
+      if not part then
+        return
+      end
+      if range then
+        part = vim.version.intersect(range, part)
+      end
+      if not part then
+        return
+      end
+      range = part
     end
-    if
-      typescript
-      and typescript.name == "typescript"
-      and type(typescript.version) == "string"
-      and typescript.version:match("^7%.")
-      and vim.fn.executable(tsc) == 1
-    then
-      return tsc
+    if not range then
+      return
     end
+    local side
+    if range.from.major >= 6 then
+      side = "tsgo"
+    elseif range.to and (vim.version.le(range.to, "6.0.0-0") or vim.version.eq(range.to, "6.0.0")) then
+      side = "vtsls"
+    end
+    if not side or (choice and choice ~= side) then
+      return
+    end
+    choice = side
+  end
+  return choice
+end
 
-    local tsgo = vim.fs.joinpath(dir, "node_modules", ".bin", "tsgo")
-    if vim.fn.executable(tsgo) == 1 then
-      return tsgo
+local function declared_server(dir)
+  local manifest = project.read_json(vim.fs.joinpath(dir, "package.json"))
+  if manifest then
+    for _, section in ipairs({ "devDependencies", "dependencies", "optionalDependencies", "peerDependencies" }) do
+      local dependencies = manifest[section]
+      if type(dependencies) == "table" and dependencies.typescript then
+        return range_server(dependencies.typescript)
+      end
     end
   end
+end
+
+local function linked_typescript(tsc)
+  local resolved_tsc = vim.uv.fs_realpath(tsc)
+  local compiler = resolved_tsc
+    and project.read_json(vim.fs.joinpath(vim.fs.dirname(vim.fs.dirname(resolved_tsc)), "package.json"))
+  if compiler and (compiler.name == "typescript" or compiler.name == "@typescript/typescript6") then
+    return compiler
+  end
+end
+
+local function inspect_local(root)
+  local server, command
+  for _, dir in ipairs(project_dirs(root)) do
+    local tsc = vim.fs.joinpath(dir, "node_modules", ".bin", "tsc")
+    local installed = project.read_json(vim.fs.joinpath(dir, "node_modules", "typescript", "package.json"))
+    local linked = linked_typescript(tsc)
+    server = server
+      or (installed and range_server(installed.version))
+      or (linked and range_server(linked.version))
+      or declared_server(dir)
+
+    if not command then
+      local compiler = linked or installed
+      local compiler_version = compiler and type(compiler.version) == "string" and vim.version.parse(compiler.version)
+      local tsgo = vim.fs.joinpath(dir, "node_modules", ".bin", "tsgo")
+      -- The TypeScript 6 tsc is still the JavaScript compiler.
+      if
+        compiler
+        and compiler.name == "typescript"
+        and compiler_version
+        and compiler_version.major >= 7
+        and vim.fn.executable(tsc) == 1
+      then
+        command = tsc
+      elseif vim.fn.executable(tsgo) == 1 then
+        command = tsgo
+      end
+    end
+
+    if server and command then
+      break
+    end
+  end
+  return server or "tsgo", command
 end
 
 local function available_command(local_command)
@@ -92,38 +130,15 @@ local function available_command(local_command)
   return command and { command, "--lsp", "--stdio" } or nil
 end
 
-local function needs_tsserver_plugins(root)
-  for _, dir in ipairs(project_dirs(root)) do
-    for _, name in ipairs({ "svelte.config.js", "svelte.config.ts", "svelte.config.mjs", "svelte.config.cjs" }) do
-      if vim.fn.filereadable(vim.fs.joinpath(dir, name)) == 1 then
-        return true
-      end
-    end
-
-    local package = read_json(vim.fs.joinpath(dir, "package.json"))
-    if package then
-      for _, section in ipairs({ "dependencies", "devDependencies", "peerDependencies", "optionalDependencies" }) do
-        local dependencies = package[section]
-        if type(dependencies) == "table" then
-          if dependencies.svelte then
-            return true
-          end
-        end
-      end
-    end
-  end
-  return false
-end
-
 local function inspect_project(root)
   local cached = project_cache[root]
   if cached then
     return cached
   end
-  local local_command = native_project_command(root)
+  local automatic, local_command = inspect_local(root)
   cached = {
     command = available_command(local_command),
-    automatic = needs_tsserver_plugins(root) and "vtsls" or (local_command and "tsgo" or "vtsls"),
+    automatic = automatic,
     checked_at = vim.uv.now(),
   }
   project_cache[root] = cached
@@ -148,9 +163,17 @@ end
 function M.root_dir(server)
   return function(bufnr, on_dir)
     local root = M.root(bufnr)
-    if root and M.selected(root) == server and (server ~= "tsgo" or M.native_command(root)) then
-      on_dir(root)
+    if not root or M.selected(root) ~= server then
+      return
     end
+    if server == "tsgo" and not M.native_command(root) then
+      vim.notify_once(
+        "Native TypeScript is unavailable for " .. root .. ". Install tsc with :MasonInstall tsc.",
+        vim.log.levels.WARN
+      )
+      return
+    end
+    on_dir(root)
   end
 end
 
@@ -197,7 +220,7 @@ vim.api.nvim_create_autocmd("BufEnter", {
 
 vim.api.nvim_create_autocmd("BufWritePost", {
   group = "TsLspProjectCache",
-  pattern = { "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb" },
+  pattern = vim.list_extend({ "package.json" }, lockfiles),
   callback = function(args)
     local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(args.buf))
     for root in pairs(project_cache) do

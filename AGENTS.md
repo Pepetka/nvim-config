@@ -12,8 +12,8 @@ Personal Neovim configuration (Lua, Neovim 0.12+, `vim.pack`). Targets the live 
 - **Status/tab line:** `lualine.nvim` / local `tab-buffers.nvim` tabline
 - **Dashboard:** local `dashboard.nvim` (typed blocks, pure core, native rendering and theme lifecycle)
 - **Colorscheme:** `tokyonight.nvim` (transparent, follows the dotfiles theme engine via `${XDG_CONFIG_HOME:-~/.config}/theme/mode`; supports auto/dark/light policy upstream; terminal buffers inherit host ANSI colors)
-- **Formatter:** `conform.nvim` (prefers Oxc when Oxc configs exist, else `eslint_d`/`prettierd`)
-- **Linter:** `nvim-lint` (prefers `oxlint` when Oxc lint config exists, else `eslint_d`)
+- **Formatter:** `conform.nvim` with Oxc, Bun, and `eslint_d`/`prettierd` support
+- **Linting:** native Oxlint LSP, Bun and ESLint buffer diagnostics, and `nvim-lint` for other languages
 - **DAP:** `nvim-dap` + `nvim-dap-view` for JS/TS via `js-debug-adapter` and Go via `delve`
 - **Extras:** `leap.nvim`, `vim-tmux-navigator`, `nvim-bqf`, `todo-comments.nvim`, `mini.ai`, `mini.cursorword`
 - **Scrollbar:** `nvim-scrollbar` v2 (`refactor/v2` until release), native search, screen-line geometry, no minimap
@@ -34,7 +34,8 @@ Plugin groups in `lua/plugins/init.lua` load in order: `shared` → `core` → `
 - `lua/plugins/groups/*.lua` — plugin specs
 - `lua/configs/*.lua` — per-plugin setup
 - `lsp/*.lua` — server configs loaded by `vim.lsp.config` in `lua/configs/lsp.lua`
-- `lua/utils/oxc_config.lua` — Oxc formatter/linter config detection
+- `lua/utils/js_tools.lua` — shared per-project lint and formatter selection
+- `lua/utils/oxc_config.lua` / `lua/utils/oxlint.lua` — Oxc executables, language server and safe buffer fixes
 - `lua/configs/snacks_image.lua` — temporary fixes for private `snacks.image` lifecycle bugs
 - `lua/configs/theme.lua` — TokyoNight setup and system mode synchronization
 - `lua/utils/colors.lua` — explicit active palette snapshot and semantic color aliases
@@ -63,6 +64,12 @@ No build step. Package-info has focused Node and headless Neovim tests
 (see `pack/local/opt/package-info.nvim/README.md`). When editing the config:
 
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/theme.lua` — theme/watcher/ANSI regression tests
+- `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/js_tools.lua` — project discovery,
+  diagnostics, save-time fixes and range formatting. Requires Bun with `fmt`, Oxlint, Oxfmt and the installed
+  plugins. Native lint is exercised when the Bun on PATH supports it. Set `VITE_PLUS_NODE_MODULES` to a Vite+
+  installation's `node_modules` directory to exercise its real binaries.
+- `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/ts_lsp.lua` — TypeScript version ranges,
+  project boundaries and missing compiler handling
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/dashboard.lua` — dashboard layout snapshots and seasonal content
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u ./init.lua -i NONE -n -c 'lua dofile("tests/theme_ui.lua")'` — full theme integration
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u ./init.lua -i NONE -n -c 'lua dofile("tests/scrollbar.lua")'` — native scrollbar search, Git marks, diagnostics, splits, folds, fold-column clicks and themes
@@ -101,12 +108,14 @@ and a private metadata cache; custom Yarn network hooks use the manager CLI for 
 ### LSP Servers
 
 `mason-lspconfig` installs:
-`vtsls`, `tsc` (native TypeScript binary), `gopls`, `html`, `cssls`, `jsonls`, `yamlls`, `lua_ls`, `svelte`, `prismals`, `tailwindcss`, `cssmodules_ls`, `css_variables`.
+`vtsls`, `tsc` (native TypeScript binary), `oxlint`, `gopls`, `html`, `cssls`, `jsonls`, `yamlls`, `lua_ls`, `svelte`, `prismals`, `tailwindcss`, `cssmodules_ls`, `css_variables`.
 
 `lua/utils/ts_lsp.lua` selects `vtsls` or the native server (`tsgo` config) per project.
-These TS configs are enabled by the config; Mason enables the other installed servers.
-Svelte projects use `vtsls` for tsserver plugin support;
-projects with local TypeScript 7 (including npm aliases) or `tsgo` use the native server when available.
+The host enables both TS configs and Oxlint. Mason enables the remaining installed servers.
+The native server is the default for TypeScript 6+ and when the project's TypeScript version is unknown.
+An installed or declared TypeScript version below 6 selects `vtsls`. A local TypeScript 7+ (including npm
+aliases) or `tsgo` binary takes precedence over Mason's native `tsc`. A missing native executable prompts
+once per project with its Mason installation command.
 `:TsLspSwitch` overrides one project for the session; `:TsLspAuto` restores automatic selection and
 `:TsLspInfo` shows the current choice.
 
@@ -126,9 +135,10 @@ independently of the TS server. Its Tree-sitter integration finds the active tem
 - Lua: `stylua`
 - Go: `goimports` / `gofmt`
 - Python: `ruff_format` / `black`
-- JS/TS/JSX/TSX/Svelte: Oxc (`oxlint`, `oxfmt`) if Oxc configs exist; otherwise `eslint_d` then `prettierd`
-- CSS/SCSS/HTML/YAML/Markdown/JSON/JSONC: `oxfmt` if Oxc formatter config exists;
-  otherwise `prettierd` (JSON also tries `jq`)
+- JS/TS/JSX/TSX use `oxlint`, `bun lint` fixes, or `eslint_d`, followed by `oxfmt`, `bun fmt`, or `prettierd`.
+- Svelte uses the same formatters and supports fixes via `oxlint` or `eslint_d`.
+- CSS/SCSS/HTML/YAML/Markdown/JSON/JSONC use `oxfmt`, `bun fmt`, or `prettierd`. JSON can also use `jq`.
+- TOML in Bun projects uses `oxfmt` or `bun fmt`.
 - Shell: `shfmt`
 - Fallback: `trim_whitespace`
 
@@ -138,15 +148,21 @@ re-enable globally with `:FormatEnable` or for one buffer with `:FormatEnable!`.
 
 ### Linting
 
-`nvim-lint` in `lua/configs/lint.lua`:
+The host selects the JS linter per buffer. Other filetypes use `nvim-lint`.
 
-- JS/TS/JSX/TSX/Svelte: `oxlint` if Oxc lint config exists; otherwise `eslint_d`
+- JS/TS/JSX/TSX use `oxlint`, `bun lint`, or `eslint_d`. Svelte uses `oxlint` or `eslint_d`.
 - Go: `golangci-lint`
 - Python: `ruff`
 - Markdown: `markdownlint`
 - Shell: `shellcheck`
 
-Triggers: `BufWritePost`, `BufReadPost`, `FileType`, `InsertLeave`, `TextChanged`. Files in `node_modules/` are skipped.
+Project discovery stops at the closest Git root or package-manager lockfile. Each Oxc tool uses its nearest
+standalone or Vite+ config, with standalone configs taking precedence in the same directory. A workspace
+manifest can supply the Vite+ dependency. Oxlint receives the buffer's real URI and applies safe LSP edits
+before formatting. Bun projects with ESLint configured use `eslint_d` when native Bun lint is unavailable.
+
+CLI diagnostics refresh after reads, writes and edits. Changing project configuration reselects the linter
+for open buffers. Files in `node_modules/` are skipped.
 
 ## Critical Keymaps
 
@@ -193,7 +209,7 @@ For the full mapping list see `lua/mappings.lua` and `lua/configs/*.lua`.
 - Create a matching `lua/configs/<plugin>.lua` and require it in the same group file.
 - For a new LSP server add `lsp/<server>.lua` and add the server to
   `ensure_installed` in `lua/configs/mason.lua` if Mason manages it.
-- When adding JS/TS formatter or linter support, update `lua/utils/oxc_config.lua` if Oxc detection is needed.
+- Keep JS/TS lint and formatter selection in `lua/utils/js_tools.lua` so both integrations use the same rules.
 - Always use `require("utils.map_opts")` for new keymaps and include a description.
 - Reuse helpers in `lua/utils/` instead of duplicating logic.
 - Host highlight definitions use `utils.theme_highlights.register(name, function(colors) return groups end)`.
