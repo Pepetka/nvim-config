@@ -18,9 +18,9 @@ function M.context(buf, row, col)
   if not parser then
     return nil
   end
-  parser:parse(true)
-  local tree, styled = parser:trees()[1], parser:children().styled
-  if not tree or not styled then
+  local trees = parser:parse()
+  local tree = trees and trees[1]
+  if not tree then
     return nil
   end
   local node = tree:root():named_descendant_for_range(row, col, row, col)
@@ -29,6 +29,11 @@ function M.context(buf, row, col)
       return nil
     end
     if node:type() == "template_string" then
+      parser:parse(true)
+      local styled = parser:children().styled
+      if not styled then
+        return nil
+      end
       local sr, sc = node:range()
       for _, included in pairs(styled:included_regions()) do
         for _, range in ipairs(included) do

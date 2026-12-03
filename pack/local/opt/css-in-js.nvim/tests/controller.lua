@@ -583,6 +583,23 @@ t.test("configured filetypes replace the defaults and still apply the user filte
   state.filetype = "typescriptreact"
   assert(instance.supports_buffer(1))
 end)
+t.test("Blink skips syntax lookup before a CSS response and for empty LSP lists", function()
+  local instance, state, ctx, _, adapter = fixture()
+  local lookups = 0
+  local context = instance.context
+  instance.context = function(...)
+    lookups = lookups + 1
+    return context(...)
+  end
+  local items = { { label = "ts", client_id = 3 } }
+  assert(blink.filter(instance, adapter, ctx, items) == items)
+  t.equal(lookups, 0)
+  instance.complete(ctx, empty)
+  state.replies[1](nil, { items = {} })
+  local no_items = {}
+  assert(blink.filter(instance, adapter, ctx, no_items) == no_items)
+  t.equal(lookups, 1)
+end)
 t.test("existing Blink sources use current configuration without exposing mutable settings", function()
   local instance, state, ctx, _, adapter = fixture()
   local source = blink.new(instance, adapter)

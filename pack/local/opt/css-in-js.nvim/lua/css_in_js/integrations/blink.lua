@@ -28,11 +28,11 @@ end
 ---@param items CssInJsItem[]
 ---@return CssInJsItem[]
 function M.filter(controller, adapter, ctx, items)
-  local names = controller.configuration().suppressed_lsp_clients
-  if #names == 0 then
+  if #items == 0 or not controller.ready(ctx.bufnr) then
     return items
   end
-  if not controller.context(ctx.bufnr, ctx.cursor[1] - 1, ctx.cursor[2]) or not controller.ready(ctx.bufnr) then
+  local names = controller.configuration().suppressed_lsp_clients
+  if #names == 0 or not controller.context(ctx.bufnr, ctx.cursor[1] - 1, ctx.cursor[2]) then
     return items
   end
   local suppressed = {}

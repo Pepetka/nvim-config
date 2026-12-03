@@ -113,9 +113,12 @@ for _, tag in ipairs({ "styled.div<Props>", "styled(Component)<Props>", "styled.
 end
 t.test("substitution, tag and surrounding JavaScript stay outside CSS", function()
   local text = "const a = css`color: ${props.color};`;"
-  local buf = fixture(nil, text)
+  local buf, _, ctx = fixture(nil, text)
+  local parser = assert(vim.treesitter.get_parser(buf))
   t.equal(plugin.context(buf, 0, 0), nil)
   t.equal(plugin.context(buf, 0, assert(text:find("props", 1, true)) - 1), nil)
+  t.equal(parser:children().styled, nil)
+  assert(plugin.context(buf, 0, ctx.cursor[2]))
   t.equal(plugin.supports_buffer(-1), false)
   vim.bo[buf].filetype = "css"
   t.equal(plugin.supports_buffer(buf), false)

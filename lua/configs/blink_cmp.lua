@@ -1,4 +1,5 @@
 local blink = require("blink.cmp")
+local css_in_js = require("css_in_js")
 
 blink.setup({
   keymap = {
@@ -73,7 +74,10 @@ blink.setup({
     default = { "lazydev", "lsp", "css_in_js", "path", "snippets", "buffer" },
     providers = {
       lsp = {
-        transform_items = require("css_in_js").filter_lsp_items,
+        async = function(ctx)
+          return ctx.mode == "default" and css_in_js.context(ctx.bufnr, ctx.cursor[1] - 1, ctx.cursor[2]) ~= nil
+        end,
+        transform_items = css_in_js.filter_lsp_items,
       },
       css_in_js = {
         name = "CSS-in-JS",

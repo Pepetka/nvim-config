@@ -266,6 +266,7 @@ languages have LSP, Treesitter, and formatting/linting support out of the box:
 CSS-in-JS template literals (styled-components / Emotion) use a dedicated `blink.cmp` source with `cssls`,
 independently of the TypeScript server. CSS properties and values complete inside `styled`,
 `css`, `keyframes`, and `createGlobalStyle` templates, while `${...}` retains TypeScript completion.
+Blink shows CSS suggestions as soon as they are ready, even while the host language servers are still responding.
 Hidden CSS buffers stay in memory; CSS diagnostics are disabled for these generated documents.
 `K` shows CSS hover documentation inside templates and regular LSP documentation inside `${...}`.
 Object styles rely on the library's TypeScript types.
