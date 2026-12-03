@@ -16,7 +16,7 @@ Personal Neovim configuration (Lua, Neovim 0.12+, `vim.pack`). Targets the live 
 - **Linting:** native Oxlint and ESLint LSP, Bun buffer diagnostics, and `nvim-lint` for other languages
 - **DAP:** `nvim-dap` + `nvim-dap-view` for JS/TS via `js-debug-adapter` and Go via `delve`
 - **Extras:** `leap.nvim`, `vim-tmux-navigator`, `nvim-bqf`, `todo-comments.nvim`, `mini.ai`, `mini.cursorword`
-- **Scrollbar:** `nvim-scrollbar` v2 (`refactor/v2` until release), native search, screen-line geometry, no minimap
+- **Scrollbar:** `nvim-scrollbar` v2 on `main`, native search, screen-line geometry, no minimap
 
 ## Load Order
 

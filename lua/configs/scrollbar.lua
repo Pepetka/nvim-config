@@ -63,7 +63,7 @@ scrollbar.setup({
   },
 })
 
--- v2 b39443d misses fold commands and fold-column clicks: https://github.com/petertriho/nvim-scrollbar/pull/117
+-- Fold commands and fold-column clicks can leave the scrollbar's screen-line cache stale.
 local left_mouse = vim.keycode("<LeftMouse>")
 local fold_prefix = false
 vim.on_key(function(key)
