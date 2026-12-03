@@ -1,0 +1,382 @@
+diff --git a/doc/blink-cmp.txt b/doc/blink-cmp.txt
+index 0db80ebe6b9942a46d0875e87bc5569dd1937e7e..560e01d047c0d6b99690664eccd2ee376c9ec081 100644
+--- a/doc/blink-cmp.txt
++++ b/doc/blink-cmp.txt
+@@ -2495,7 +2495,9 @@ COMPLETION ACCEPT
+       dot_repeat = true,
+       -- Create an undo point when accepting a completion item
+       create_undo_point = true,
+-      -- How long to wait for the LSP to resolve the item with additional information before continuing as-is
++      -- Time to wait for the resolved item before inserting the original completion (ms).
++      -- Accepts a number or function(ctx, item). Zero inserts immediately.
++      -- Extra edits from a late reply are applied to the originating buffer when their ranges are still valid.
+       resolve_timeout_ms = 100,
+       -- Experimental auto-brackets support
+       auto_brackets = {
+diff --git a/doc/configuration/reference.md b/doc/configuration/reference.md
+index 2814b17b9f27256bd4c9c5ff73d466259cf01fbd..401bb214dd314f091c148a159a80312032b2bc28 100644
+--- a/doc/configuration/reference.md
++++ b/doc/configuration/reference.md
+@@ -139,7 +139,9 @@ completion.accept = {
+   dot_repeat = true,
+   -- Create an undo point when accepting a completion item
+   create_undo_point = true,
+-  -- How long to wait for the LSP to resolve the item with additional information before continuing as-is
++  -- Time to wait for the resolved item before inserting the original completion (ms).
++  -- Accepts a number or function(ctx, item). Zero inserts immediately.
++  -- Extra edits from a late reply are applied to the originating buffer when their ranges are still valid.
+   resolve_timeout_ms = 100,
+   -- Experimental auto-brackets support
+   auto_brackets = {
+diff --git a/lua/blink/cmp/completion/accept/init.lua b/lua/blink/cmp/completion/accept/init.lua
+index 8ac802daef9c59359173efb7becb136027dd5952..5f09f1b5008967e90bf1034f0ba53afbf1b43fe1 100644
+--- a/lua/blink/cmp/completion/accept/init.lua
++++ b/lua/blink/cmp/completion/accept/init.lua
+@@ -1,6 +1,9 @@
+ local config = require('blink.cmp.config').completion.accept
+ local text_edits_lib = require('blink.cmp.lib.text_edits')
+ local brackets_lib = require('blink.cmp.completion.brackets')
++local async = require('blink.cmp.lib.async')
++local input_ns = vim.api.nvim_create_namespace('blink_cmp_pending_accept')
++local pending_input
+
+ --- @param ctx blink.cmp.Context
+ --- @param item blink.cmp.CompletionItem
+@@ -86,37 +89,83 @@ local function apply_item(ctx, item)
+   end
+ end
+
++local function primary_item(ctx, item, resolution)
++  if resolution.status == async.STATUS.COMPLETED then return resolution end
++  local timeout = config.resolve_timeout_ms
++  if type(timeout) == 'function' then timeout = timeout(ctx, item) end
++  if timeout <= 0 or resolution.status ~= async.STATUS.RUNNING then return async.task.identity(item) end
++
++  local bounded = resolution:timeout(timeout):catch(function() return item end)
++  if ctx.mode ~= 'default' then return bounded end
++  return async.task.new(function(done)
++    if pending_input then pending_input() end
++    local leave
++    local function finish(value)
++      if not leave then return end
++      vim.api.nvim_del_autocmd(leave)
++      leave, pending_input = nil, nil
++      vim.on_key(nil, input_ns)
++      done(value or item)
++    end
++    pending_input = function() finish(item) end
++    leave = vim.api.nvim_create_autocmd('BufLeave', { buffer = ctx.bufnr, callback = pending_input })
++    vim.on_key(function(_, typed)
++      if typed ~= '' then finish(item) end
++    end, input_ns)
++    bounded:on_completion(finish):on_cancel(pending_input)
++  end)
++end
++
++local function apply_with_late_edits(ctx, item, resolution)
++  local encoding = text_edits_lib.offset_encoding_from_item(item)
++  local late = require('blink.cmp.completion.accept.late_edits').watch(ctx.bufnr, item.textEdit.range, encoding)
++  local ok, err = pcall(apply_item, ctx, item)
++  if not ok then
++    late:close()
++    error(err)
++  end
++  late:seal()
++  resolution
++    :map(function(result) late:apply(result and result.additionalTextEdits, item.additionalTextEdits) end)
++    :on_cancel(function() late:close() end)
++    :on_failure(function() late:close() end)
++end
++
+ --- Applies a completion item to the current buffer
+ --- @param ctx blink.cmp.Context
+ --- @param item blink.cmp.CompletionItem
+ --- @param callback fun()
+ local function accept(ctx, item, callback)
+   local sources = require('blink.cmp.sources.lib')
++  require('blink.cmp.completion.prefetch').claim()
+   require('blink.cmp.completion.trigger').hide()
+
+   -- Start the resolve immediately since text changes can invalidate the item
+   -- with some LSPs (e.g. rust-analyzer) causing them to return the item as-is
+   -- without, e.g. auto-imports
+-  sources
+-    .resolve(ctx, item)
+-    -- Some LSPs may take a long time to resolve the item, so we timeout
+-    :timeout(config.resolve_timeout_ms)
+-    -- and use the item as-is
+-    :catch(function() return item end)
++  local resolution = sources.resolve(ctx, item)
++  primary_item(ctx, item, resolution)
+     :map(function(resolved_item)
++      if ctx.mode == 'default' and vim.api.nvim_get_current_buf() ~= ctx.bufnr then return end
++      local unresolved = resolution.status == async.STATUS.RUNNING
+       -- Updates the text edit based on the cursor position and converts it to utf-8
+-      resolved_item = vim.deepcopy(resolved_item)
++      resolved_item = vim.deepcopy(resolved_item or item)
+       resolved_item.textEdit = text_edits_lib.get_from_item(resolved_item)
+
+-      return sources.execute(
+-        ctx,
+-        resolved_item,
+-        function(alternate_ctx, alternate_item) apply_item(alternate_ctx or ctx, alternate_item or resolved_item) end
+-      )
++      return sources.execute(ctx, resolved_item, function(alternate_ctx, alternate_item)
++        local target, selected = alternate_ctx or ctx, alternate_item or resolved_item
++        if target.mode == 'default' and target.bufnr ~= vim.api.nvim_get_current_buf() then return end
++        if unresolved and target.mode == 'default' and not alternate_item and not alternate_ctx then
++          return apply_with_late_edits(target, selected, resolution)
++        end
++        apply_item(target, selected)
++      end)
+     end)
+     :map(function()
+-      require('blink.cmp.completion.trigger').show_if_on_trigger_character({ is_accept = true })
+-      require('blink.cmp.signature.trigger').show_if_on_trigger_character()
++      if ctx.mode ~= 'default' or vim.api.nvim_get_current_buf() == ctx.bufnr then
++        require('blink.cmp.completion.trigger').show_if_on_trigger_character({ is_accept = true })
++        require('blink.cmp.signature.trigger').show_if_on_trigger_character()
++      end
+       callback()
+     end)
+     :catch(function(err) vim.notify(err, vim.log.levels.ERROR, { title = 'blink.cmp' }) end)
+diff --git a/lua/blink/cmp/completion/accept/late_edits.lua b/lua/blink/cmp/completion/accept/late_edits.lua
+new file mode 100644
+index 0000000000000000000000000000000000000000..a38e2d49db484bdafacc641e827983d38d9b2a4f
+--- /dev/null
++++ b/lua/blink/cmp/completion/accept/late_edits.lua
+@@ -0,0 +1,130 @@
++local api = vim.api
++local ns = api.nvim_create_namespace('blink_cmp_late_edits')
++local watched = {}
++local M = {}
++
++local function point(line, character) return { line = line, character = character } end
++
++local function compare(a, b)
++  if a.line ~= b.line then return a.line - b.line end
++  return a.character - b.character
++end
++
++local function shift(pos, old_end, new_end)
++  if pos.line == old_end.line then pos.character = pos.character + new_end.character - old_end.character end
++  pos.line = pos.line + new_end.line - old_end.line
++end
++
++local function subscriptions(buf)
++  if watched[buf] then return watched[buf] end
++  local active = setmetatable({}, { __mode = 'k' })
++  local function reset()
++    for state in pairs(active) do
++      state:close()
++    end
++  end
++  api.nvim_buf_attach(buf, false, {
++    on_bytes = function(_, _, _, row, col, _, old_rows, old_cols, _, new_rows, new_cols)
++      if not next(active) then
++        watched[buf] = nil
++        api.nvim_buf_clear_namespace(buf, ns, 0, -1)
++        return true
++      end
++      local start = point(row, col)
++      local old_end = point(row + old_rows, old_rows == 0 and col + old_cols or old_cols)
++      local new_end = point(row + new_rows, new_rows == 0 and col + new_cols or new_cols)
++      for state in pairs(active) do
++        table.insert(state.changes, { start, old_end, new_end, state.applying })
++      end
++    end,
++    on_reload = reset,
++    on_detach = function()
++      reset()
++      watched[buf] = nil
++    end,
++  })
++  watched[buf] = active
++  return active
++end
++
++function M.watch(buf, range, encoding)
++  local state = setmetatable({ buf = buf, changes = {}, applying = true, encoding = encoding }, { __index = M })
++  -- A resolved range uses the original line's UTF-16/32 offsets; byte splices use the buffer's subsequent versions.
++  if encoding ~= 'utf-8' then state.lines = api.nvim_buf_get_lines(buf, 0, -1, false) end
++  state.mark = api.nvim_buf_set_extmark(buf, ns, range.start.line, range.start.character, {
++    end_row = range['end'].line,
++    end_col = range['end'].character,
++    right_gravity = false,
++    end_right_gravity = true,
++  })
++  subscriptions(buf)[state] = true
++  return state
++end
++
++function M:seal()
++  if not self.mark then return end
++  self.applying = false
++  local pos = api.nvim_buf_get_extmark_by_id(self.buf, ns, self.mark, { details = true })
++  if #pos == 0 or (pos[1] == pos[3].end_row and pos[2] == pos[3].end_col) then return self:close() end
++  api.nvim_buf_set_extmark(self.buf, ns, pos[1], pos[2], {
++    id = self.mark,
++    end_row = pos[3].end_row,
++    end_col = pos[3].end_col,
++    right_gravity = true,
++    end_right_gravity = false,
++    invalidate = true,
++    undo_restore = false,
++  })
++end
++
++function M:close()
++  if watched[self.buf] then watched[self.buf][self] = nil end
++  if self.mark and api.nvim_buf_is_valid(self.buf) then api.nvim_buf_del_extmark(self.buf, ns, self.mark) end
++  self.mark, self.lines, self.changes = nil, nil, nil
++end
++
++local function byte_position(pos, state)
++  local line = state.lines and state.lines[pos.line + 1]
++  if not line or pos.character == 0 then return point(pos.line, pos.character) end
++  local col = vim.fn.has('nvim-0.11') == 1 and vim.str_byteindex(line, state.encoding, pos.character, false)
++    or vim.lsp.util._str_byteindex_enc(line, pos.character, state.encoding)
++  return point(pos.line, col)
++end
++
++local function already_applied(applied, edit)
++  for _, previous in ipairs(applied or {}) do
++    if previous.newText == edit.newText and vim.deep_equal(previous.range, edit.range) then return true end
++  end
++  return false
++end
++
++function M:apply(edits, applied)
++  if not self.mark or not api.nvim_buf_is_loaded(self.buf) or type(edits) ~= 'table' or #edits == 0 then
++    return self:close()
++  end
++  local pos = api.nvim_buf_get_extmark_by_id(self.buf, ns, self.mark, { details = true })
++  if #pos == 0 or pos[3].invalid or not vim.bo[self.buf].modifiable then return self:close() end
++  local mapped = {}
++  for _, edit in ipairs(edits) do
++    if already_applied(applied, edit) then goto continue end
++    local start, finish = byte_position(edit.range.start, self), byte_position(edit.range['end'], self)
++    for _, change in ipairs(self.changes) do
++      local at, old_end, new_end, primary = unpack(change)
++      -- Two insertions at the same position can be competing edits of the same import.
++      if not primary and compare(start, finish) == 0 and compare(at, start) == 0 and compare(at, old_end) == 0 then
++        return self:close()
++      end
++      if compare(finish, at) > 0 then
++        if compare(start, old_end) < 0 then return self:close() end
++        shift(start, old_end, new_end)
++        shift(finish, old_end, new_end)
++      end
++    end
++    table.insert(mapped, { range = { start = start, ['end'] = finish }, newText = edit.newText })
++    ::continue::
++  end
++  self:close()
++  if #mapped > 0 then vim.lsp.util.apply_text_edits(mapped, self.buf, 'utf-8') end
++end
++
++return M
+diff --git a/lua/blink/cmp/completion/init.lua b/lua/blink/cmp/completion/init.lua
+index 88a45a6aba7e8fa76d2e21a47c5946b7785dff5b..433b90989763407819f0b0d0445c137f5c4db14b 100644
+--- a/lua/blink/cmp/completion/init.lua
++++ b/lua/blink/cmp/completion/init.lua
+@@ -104,7 +104,7 @@ function completion.setup()
+     -- when selection.preselect == false, we still want to prefetch the first item
+     local item = event.item or list.items[1]
+     if item == nil then return end
+-    require('blink.cmp.completion.prefetch')(event.context, event.item)
++    require('blink.cmp.completion.prefetch').resolve(event.context, event.item)
+   end)
+ end
+
+diff --git a/lua/blink/cmp/completion/prefetch.lua b/lua/blink/cmp/completion/prefetch.lua
+index c722a300fcd1399cf7cbef4492687855c7bf33e7..3b47253c85202f77a229f4d8cd25af3473855c9c 100644
+--- a/lua/blink/cmp/completion/prefetch.lua
++++ b/lua/blink/cmp/completion/prefetch.lua
+@@ -4,13 +4,23 @@
+ local last_context_id = nil
+ local last_request = nil
+ local timer = vim.uv.new_timer()
++local generation = 0
++local prefetch = {}
++
++function prefetch.claim()
++  timer:stop()
++  generation = generation + 1
++  last_context_id, last_request = nil, nil
++end
+
+ --- @param context blink.cmp.Context
+ --- @param item blink.cmp.CompletionItem
+-local function prefetch_resolve(context, item)
++function prefetch.resolve(context, item)
+   if not item then return end
+
++  local current = generation
+   local resolve = vim.schedule_wrap(function()
++    if current ~= generation then return end
+     if last_request ~= nil then last_request:cancel() end
+     last_request = require('blink.cmp.sources.lib').resolve(context, item)
+   end)
+@@ -26,4 +36,4 @@ local function prefetch_resolve(context, item)
+   timer:start(50, 0, resolve)
+ end
+
+-return prefetch_resolve
++return prefetch
+diff --git a/lua/blink/cmp/config/completion/accept.lua b/lua/blink/cmp/config/completion/accept.lua
+index aa98feefeeb45e707c84aba157331af09c60bfa5..9a15c2150a360baac58ac9a8230978ded1365c7d 100644
+--- a/lua/blink/cmp/config/completion/accept.lua
++++ b/lua/blink/cmp/config/completion/accept.lua
+@@ -1,7 +1,7 @@
+ --- @class (exact) blink.cmp.CompletionAcceptConfig
+ --- @field dot_repeat boolean Write completions to the `.` register
+ --- @field create_undo_point boolean Create an undo point when accepting a completion item
+---- @field resolve_timeout_ms number How long to wait for the LSP to resolve the item with additional information before continuing as-is
++--- @field resolve_timeout_ms number | fun(ctx: blink.cmp.Context, item: blink.cmp.CompletionItem): number How long to wait before applying the primary edit. Additional edits can arrive later.
+ --- @field auto_brackets blink.cmp.AutoBracketsConfig
+
+ --- @class (exact) blink.cmp.AutoBracketsConfig
+@@ -52,7 +52,7 @@ function accept.validate(config)
+   validate('completion.accept', {
+     dot_repeat = { config.dot_repeat, 'boolean' },
+     create_undo_point = { config.create_undo_point, 'boolean' },
+-    resolve_timeout_ms = { config.resolve_timeout_ms, 'number' },
++    resolve_timeout_ms = { config.resolve_timeout_ms, { 'number', 'function' } },
+     auto_brackets = { config.auto_brackets, 'table' },
+   }, config)
+   validate('completion.accept.auto_brackets', {
+diff --git a/lua/blink/cmp/keymap/apply.lua b/lua/blink/cmp/keymap/apply.lua
+index 201786da261e76013e84902ba5444ad7792ad55c..c29f19bf53dd78d1ac715adb09aba5bd28b48f8e 100644
+--- a/lua/blink/cmp/keymap/apply.lua
++++ b/lua/blink/cmp/keymap/apply.lua
+@@ -12,6 +12,15 @@ local snippet_commands = {
+ local DESC_PREFIX = 'blink.cmp: '
+ apply.DESC_PREFIX = DESC_PREFIX
+
++local accept_key =
++  vim.api.nvim_replace_termcodes("<Cmd>lua require('blink.cmp.completion.list').accept()<CR>", true, false, true)
++local accept_first_key = vim.api.nvim_replace_termcodes(
++  "<Cmd>lua require('blink.cmp.completion.list').accept({ index = 1 })<CR>",
++  true,
++  false,
++  true
++)
++
+ -- Generates description based on commands
+ --- @param commands blink.cmp.KeymapCommand[]
+ --- @return string
+@@ -55,6 +64,13 @@ function apply.keymap_to_current_buffer(keys_to_commands)
+         -- special case for fallback
+         if command == 'fallback' or command == 'fallback_to_mappings' then
+           return fallback(command == 'fallback_to_mappings')
++        elseif command == 'accept' or command == 'select_and_accept' then
++          local cmp = require('blink.cmp')
++          -- Run outside the expression mapping, ahead of any characters already in typeahead.
++          if cmp.is_visible() then
++            if cmp.get_selected_item() then return accept_key end
++            if command == 'select_and_accept' and cmp.get_items()[1] then return accept_first_key end
++          end
+
+           -- run user defined functions
+         elseif type(command) == 'function' then

@@ -271,6 +271,10 @@ Hidden CSS buffers stay in memory; CSS diagnostics are disabled for these genera
 `K` shows CSS hover documentation inside templates and regular LSP documentation inside `${...}`.
 Object styles rely on the library's TypeScript types.
 
+Accepting a vtsls auto-import inserts the name immediately. Blink applies the import to the original
+buffer when the server responds, including after you switch files. If you edit the same import range
+before the response arrives, Blink keeps your edit.
+
 The native server (`tsgo`) is the default, including for TypeScript 6 and projects with no known TypeScript
 version. An installed TypeScript below 6 or a declared range that requires it selects `vtsls`. The native
 server uses a local TypeScript 7+ or `tsgo` binary when available, with Mason's `tsc` as the fallback.

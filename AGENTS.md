@@ -75,6 +75,8 @@ No build step. Package-info has focused Node and headless Neovim tests
   project boundaries and missing compiler handling
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/blink_css.lua` — completion order inside
   styled templates and TypeScript fallback with a pending LSP request
+- `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/blink_accept.lua` — vtsls auto-import
+  timing, delayed edits, continued typing, buffer switches and undo on the pinned Blink release
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/dashboard.lua` — dashboard layout snapshots and seasonal content
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u ./init.lua -i NONE -n -c 'lua dofile("tests/theme_ui.lua")'` — full theme integration
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u ./init.lua -i NONE -n -c 'lua dofile("tests/scrollbar.lua")'` — native scrollbar search, Git marks, diagnostics, splits, folds, fold-column clicks and themes
@@ -230,6 +232,9 @@ For the full mapping list see `lua/mappings.lua` and `lua/configs/*.lua`.
   Self-contained local plugins should handle `ColorScheme` with their own autocommand.
 - After updating `snacks.nvim` or `fzf-lua`, run `tests/image.lua`: `lua/configs/snacks_image.lua` patches private
   methods, and its header names the upstream PRs that replace it.
+- Blink 1.10.2 is pinned while `patches/blink.cmp-1.10.2/late-autoimports.patch` is needed.
+  `lua/configs/blink_cmp_patch.lua` loads the patched Lua modules from the Neovim cache. When updating Blink,
+  run `tests/blink_accept.lua` and `tests/blink_css.lua` against the new revision.
 - After updating `nvim-scrollbar`, run `tests/scrollbar.lua` and the theme integration tests. Its host config
   temporarily clears the v2 screen-line cache after fold commands and fold-column clicks; remove this when upstream
   handles fold changes.

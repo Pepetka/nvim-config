@@ -4,7 +4,7 @@ vim.opt.rtp:prepend(root .. "/pack/local/opt/css-in-js.nvim")
 vim.opt.rtp:append(vim.fn.stdpath("data") .. "/site")
 vim.opt.packpath:append(vim.fn.stdpath("data") .. "/site")
 vim.cmd.packadd("nvim-treesitter")
-vim.cmd.packadd("blink.cmp")
+require("configs.blink_cmp_patch").add()
 require("configs.blink_cmp")
 
 local sources = require("blink.cmp.sources.lib")

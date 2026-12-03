@@ -1,6 +1,14 @@
 local blink = require("blink.cmp")
 local css_in_js = require("css_in_js")
 
+local function resolve_timeout_ms(_, item)
+  local source = type(item.labelDetails) == "table" and item.labelDetails.description
+  if item.client_name == "vtsls" and type(source) == "string" and source ~= "" then
+    return 0
+  end
+  return 100
+end
+
 blink.setup({
   keymap = {
     preset = "none",
@@ -26,6 +34,8 @@ blink.setup({
     keyword = { range = "full" },
 
     accept = {
+      ---@diagnostic disable-next-line: assign-type-mismatch -- The pinned patch adds per-item timeouts.
+      resolve_timeout_ms = require("configs.blink_cmp_patch").active and resolve_timeout_ms or nil,
       auto_brackets = { enabled = true },
     },
 
