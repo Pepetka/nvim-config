@@ -71,7 +71,8 @@ No build step. Package-info has focused Node and headless Neovim tests
   diagnostics, save-time fixes and range formatting. Requires Bun with `fmt`, Oxlint, Oxfmt and the installed
   plugins. To exercise ESLint on Bun without native lint, set `ESLINT_TEST_PACKAGE` to an installed ESLint 9+
   package directory and install Mason's `eslint-lsp`. Set `VITE_PLUS_NODE_MODULES` to a Vite+
-  installation's `node_modules` directory to exercise its real binaries.
+  installation's `node_modules` directory to exercise its real binaries. Set `OXLINT_TEST_NODE_MODULES` to a
+  project's `node_modules` containing Oxlint and oxlint-tsgolint to test safe fixes after a dependency type changes.
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/file_linters.lua` — Go package diagnostics,
   Markdown configuration, unsaved Ruff diagnostics, shell syntax and EditorConfig, including duplicate process checks
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/ts_lsp.lua` — TypeScript version ranges,
@@ -179,8 +180,10 @@ The host selects the JS linter per buffer. Other filetypes use `nvim-lint`.
 Project discovery stops at the closest Git root or package-manager lockfile. Each Oxc tool uses its nearest
 standalone or Vite+ config, with standalone configs taking precedence in the same directory. A workspace
 manifest can supply the Vite+ dependency. Oxlint receives the buffer's real URI and applies safe LSP edits
-before formatting. An ESLint config file or `package.json#eslintConfig` enables the ESLint server in ordinary
-projects and when native Bun lint is unavailable. It uses the project's flat or legacy configuration.
+before formatting. Background Oxlint diagnostic requests are batched for up to 10 ms. Formatting starts a fresh
+analysis immediately and shares it with matching UI requests. An ESLint config file or `package.json#eslintConfig`
+enables the ESLint server in ordinary projects and when native Bun lint is unavailable. It uses the project's flat
+or legacy configuration.
 
 Go and ShellCheck read saved files on open and write. Stdin linters check edited buffers once per version.
 Saving a supported project config refreshes affected open buffers. Files in `node_modules/` are skipped.

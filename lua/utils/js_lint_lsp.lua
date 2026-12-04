@@ -53,7 +53,7 @@ function M.sync(buf, name, tool)
   return id and vim.lsp.get_client_by_id(id)
 end
 
-function M.config(name, flag)
+function M.config(name, flag, start_rpc)
   return {
     filetypes = tools.filetypes,
     root_dir = function(buf, on_dir)
@@ -66,7 +66,7 @@ function M.config(name, flag)
       local tool = assert(tools.project(config.root_dir)[name])
       local cmd = { tool.command, flag }
       config.cmd, config.cmd_env = cmd, tool.env
-      return vim.lsp.rpc.start(cmd, dispatchers, { cwd = tool.root, env = tool.env })
+      return (start_rpc or vim.lsp.rpc.start)(cmd, dispatchers, { cwd = tool.root, env = tool.env })
     end,
     reuse_client = function(client, config)
       return matches(client, name, tools.project(config.root_dir)[name])
@@ -136,7 +136,9 @@ function M.fixer(name)
       local tick = vim.api.nvim_buf_get_changedtick(buf)
       local doc = { uri = vim.uri_from_bufnr(buf) }
       local function unchanged()
-        return vim.api.nvim_buf_is_loaded(buf) and tick == vim.api.nvim_buf_get_changedtick(buf)
+        return vim.api.nvim_buf_is_loaded(buf)
+          and tick == vim.api.nvim_buf_get_changedtick(buf)
+          and vim.uri_from_bufnr(buf) == doc.uri
       end
 
       local function request(method, params, handle)
@@ -154,7 +156,15 @@ function M.fixer(name)
         end
       end
 
-      local function fix(diagnostics)
+      local deadline = vim.uv.now() + (name == "eslint" and 4500 or 2500)
+      local analyze
+      local function retry()
+        if vim.uv.now() >= deadline then
+          return callback("Oxlint diagnostics changed while formatting")
+        end
+        return analyze()
+      end
+      local function fix(diagnostics, current)
         request("textDocument/codeAction", {
           textDocument = doc,
           range = {
@@ -163,6 +173,9 @@ function M.fixer(name)
           },
           context = { only = { kinds[name] }, diagnostics = diagnostics },
         }, function(actions)
+          if current and not current() then
+            return retry()
+          end
           for _, action in ipairs(actions or {}) do
             local edit = action.kind == kinds[name] and action.edit
             local edits = edit and edit.changes and edit.changes[doc.uri]
@@ -179,8 +192,7 @@ function M.fixer(name)
         end)
       end
 
-      local deadline = vim.uv.now() + (name == "eslint" and 4500 or 2500)
-      local function analyze()
+      function analyze()
         if not unchanged() then
           return callback(nil, lines)
         elseif client:is_stopped() or (not client.initialized and vim.uv.now() >= deadline) then
@@ -188,12 +200,17 @@ function M.fixer(name)
         elseif not client.initialized then
           vim.defer_fn(analyze, 20)
         elseif name == "oxlint" and client:supports_method("textDocument/diagnostic", buf) then
-          -- Oxlint builds its fix list when it analyzes this version of the document.
-          request("textDocument/diagnostic", { textDocument = doc }, function(report)
-            if report and report.items and #report.items == 0 then
+          require("utils.oxlint_diagnostics").pull(client, buf, function(err, report, current)
+            if err then
+              return callback(err)
+            elseif not unchanged() or not report then
+              return callback(nil, lines)
+            elseif current and not current() then
+              return retry()
+            elseif report.items and #report.items == 0 then
               return callback(nil, lines)
             end
-            fix(report and report.items or {})
+            fix(report.items or {}, current)
           end)
         else
           fix({})

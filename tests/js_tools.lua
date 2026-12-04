@@ -175,6 +175,27 @@ local ok, err = xpcall(function()
   assert(vim.uv.fs_chmod(launcher, 493))
   local rules = put("standalone/.oxlintrc.json", '{"ignorePatterns":["src/keep.ts"],"rules":{"prefer-const":"error"}}')
   put("standalone/.oxfmtrc.json", '{"ignorePatterns":["src/keep.ts"],"semi":false}')
+  local main = put("standalone/src/main.ts", "export const value = 2")
+  local start_rpc = vim.lsp.rpc.start
+  local observed, version, pulls = nil, nil, 0
+  rawset(vim.lsp.rpc, "start", function(cmd, ...)
+    local rpc = start_rpc(cmd, ...)
+    if cmd[1] == launcher then
+      local send = rpc.request
+      rawset(rpc, "request", function(method, params, ...)
+        if
+          observed
+          and method == "textDocument/diagnostic"
+          and params.textDocument.uri == vim.uri_from_bufnr(observed)
+          and vim.lsp.util.buf_versions[observed] == version
+        then
+          pulls = pulls + 1
+        end
+        return send(method, params, ...)
+      end)
+    end
+    return rpc
+  end)
   open(ignored)
   local completed, startup_error
   conform.format({ async = true }, function(err)
@@ -184,20 +205,49 @@ local ok, err = xpcall(function()
   expect(function()
     return completed
   end, "cold async format timed out")
+  rawset(vim.lsp.rpc, "start", start_rpc)
   assert(not startup_error, tostring(startup_error))
   vim.cmd.write()
   assert(vim.fn.readfile(ignored)[1] == "let value = 2; export { value };", "fix applied to ignored filename")
-  local main = put("standalone/src/main.ts", "export const value = 2")
   local regular = open(main)
   change(regular, "let value = 2; export { value };")
   expect(function()
     return has_message(regular, "never reassigned")
   end, "unsaved Oxlint diagnostics")
+  local oxlint = assert(vim.lsp.get_clients({ bufnr = regular, name = "oxlint" })[1])
+  local method, doc = "textDocument/diagnostic", { textDocument = { uri = vim.uri_from_bufnr(regular) } }
+  observed, version = regular, vim.lsp.util.buf_versions[regular]
+  assert(oxlint:request(method, doc, nil, regular))
   vim.cmd.write()
+  observed = nil
+  assert(pulls == 1, "expected one fresh Oxlint analysis, got " .. pulls)
   assert(vim.fn.readfile(main)[1]:match("^const value = 2$"), "safe fix before Oxfmt on save")
   expect(function()
     return not has_message(regular, "never reassigned")
   end, "stale Oxlint diagnostic after save")
+
+  local shared = require("utils.oxlint_diagnostics")
+  local cancelled_reply, completed_save = false, false
+  local _, pending = oxlint:request(method, doc, function()
+    cancelled_reply = true
+  end, regular)
+  shared.pull(oxlint, regular, function(err, report)
+    completed_save = not err and report and #report.items == 0
+  end)
+  assert(oxlint:cancel_request(assert(pending)))
+  expect(function()
+    return completed_save
+  end, "cancelling the UI pull also cancelled the save")
+  assert(not cancelled_reply, "delivered cancelled UI diagnostics")
+
+  local discarded = false
+  shared.pull(oxlint, regular, function(err, _, current)
+    discarded = not err and current and not current()
+  end)
+  change(regular, "export const other = 3")
+  expect(function()
+    return discarded
+  end, "an old response was accepted after a new edit")
 
   change(regular, "let first = 1", "", "let second = 2", "", "export { first, second }")
   vim.cmd("FormatDisable!")
@@ -228,6 +278,38 @@ local ok, err = xpcall(function()
     return not has_message(regular, "never reassigned")
   end, "config change in an open workspace")
   vim.cmd.write()
+
+  local typed_modules = vim.env.OXLINT_TEST_NODE_MODULES
+  if typed_modules then
+    put("typed/package.json", '{"type":"module"}')
+    put("typed/tsconfig.json", '{"compilerOptions":{"strict":true,"types":[]},"include":["*.ts"]}')
+    put(
+      "typed/.oxlintrc.json",
+      '{"options":{"typeAware":true},"plugins":["typescript"],',
+      '"rules":{"typescript/no-unnecessary-type-assertion":"error"}}'
+    )
+    assert(vim.uv.fs_symlink(typed_modules, root .. "/typed/node_modules", { dir = true }))
+    local dependency = put("typed/types.ts", "export declare const value: string;")
+    local assertion = "export const text = value as string;"
+    local source = put("typed/index.ts", [[import { value } from "./types";]], assertion)
+    local typed = open(source)
+    expect(function()
+      return has_message(typed, "assertion is unnecessary")
+    end, "type-aware Oxlint diagnostics")
+    assert(vim.fn.writefile({ "export declare const value: string | number;" }, dependency) == 0)
+    vim.cmd.write()
+    assert(vim.fn.readfile(source)[2] == assertion, "applied a stale fix after an external write")
+
+    local peer = vim.fn.bufadd(dependency)
+    vim.fn.bufload(peer)
+    vim.b[peer].disable_autoformat = true
+    change(peer, "export declare const value: string;")
+    api.nvim_buf_call(peer, function()
+      vim.cmd.write()
+    end)
+    vim.cmd.write()
+    assert(vim.fn.readfile(source)[2] == "export const text = value;", "missed a new fix after the dependency changed")
+  end
 
   if native_lint then
     assert(vim.uv.fs_unlink(eslint_config))
