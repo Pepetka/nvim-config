@@ -278,6 +278,8 @@ before the response arrives, Blink keeps your edit.
 The native server (`tsgo`) is the default, including for TypeScript 6 and projects with no known TypeScript
 version. An installed TypeScript below 6 or a declared range that requires it selects `vtsls`. The native
 server uses a local TypeScript 7+ or `tsgo` binary when available, with Mason's `tsc` as the fallback.
+Within a Git or lockfile boundary, packages that inherit the same `tsconfig.json` or `jsconfig.json` and use
+the same native compiler share one `tsgo` process.
 If the native executable is missing, Neovim reports the installation command once for that project.
 `:TsLspSwitch` overrides the choice for the current project during this
 Neovim session, `:TsLspAuto` restores automatic selection, and `:TsLspInfo` shows the chosen server and command.

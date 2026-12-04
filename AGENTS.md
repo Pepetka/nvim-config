@@ -73,6 +73,8 @@ No build step. Package-info has focused Node and headless Neovim tests
   Markdown configuration, unsaved Ruff diagnostics, shell syntax and EditorConfig, including duplicate process checks
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/ts_lsp.lua` — TypeScript version ranges,
   project boundaries and missing compiler handling
+- `NVIM_LOG_FILE=/dev/null nvim --headless -u ./init.lua -i NONE -n -c 'lua dofile("tests/ts_lsp_workspace.lua")'` —
+  shared native TypeScript clients, package overrides and new compiler configs with Mason's `tsc` and `vtsls`
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/blink_css.lua` — completion order inside
   styled templates and TypeScript fallback with a pending LSP request
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/blink_accept.lua` — vtsls auto-import
@@ -123,6 +125,8 @@ The native server is the default for TypeScript 6+ and when the project's TypeSc
 An installed or declared TypeScript version below 6 selects `vtsls`. A local TypeScript 7+ (including npm
 aliases) or `tsgo` binary takes precedence over Mason's native `tsc`. A missing native executable prompts
 once per project with its Mason installation command.
+Packages using the same native compiler and the same inherited `tsconfig.json` or `jsconfig.json` share a `tsgo` client
+within their nearest Git or lockfile boundary.
 `:TsLspSwitch` overrides one project for the session; `:TsLspAuto` restores automatic selection and
 `:TsLspInfo` shows the current choice.
 

@@ -50,6 +50,33 @@ local ok, err = xpcall(function()
   put("installed/node_modules/typescript/package.json", '{"name":"typescript","version":"5.9.2"}')
   assert(selected("installed") == "vtsls", "installed TypeScript wins")
 
+  put("native/bun.lock")
+  put("native/tsconfig.json", "{}")
+  local function native_binary(path)
+    assert(vim.fn.setfperm(put(path .. "/node_modules/.bin/tsgo", "#!/bin/sh"), "rwxr-xr-x") == 1)
+  end
+  native_binary("native")
+  local function expect_workspace(package, workspace)
+    put(package .. "/package.json", "{}")
+    local name, buf = selected(package)
+    assert(ts.root(buf) == vim.uv.fs_realpath(root .. "/" .. package), "unexpected package root: " .. ts.root(buf))
+    local actual
+    ts.root_dir(name)(buf, function(dir)
+      actual = dir
+    end)
+    assert(actual == vim.uv.fs_realpath(root .. "/" .. workspace), package .. " used " .. tostring(actual))
+  end
+  expect_workspace("native/a", "native")
+  expect_workspace("native/b", "native")
+  put("native/b/jsconfig.json", "{}")
+  expect_workspace("native/b", "native/b")
+  native_binary("native/custom")
+  expect_workspace("native/custom", "native/custom")
+  put("native/independent/yarn.lock")
+  native_binary("native/independent")
+  expect_workspace("native/independent/app", "native/independent/app")
+  expect_workspace("native/node_modules/dependency", "native/node_modules/dependency")
+
   vim.env.XDG_DATA_HOME = root .. "/data"
   vim.env.PATH = root .. "/bin"
   put("missing/package.json", "{}")

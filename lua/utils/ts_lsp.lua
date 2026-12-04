@@ -1,8 +1,7 @@
 local M = {}
 local project = require("utils.js_project")
 
-local lockfiles = project.lockfiles
-local root_markers = vim.list_extend({ "package.json", "tsconfig.json", "jsconfig.json" }, lockfiles)
+local root_markers = vim.list_extend({ "package.json", "tsconfig.json", "jsconfig.json" }, project.lockfiles)
 root_markers[#root_markers + 1] = ".git"
 local overrides = {}
 local project_cache = {}
@@ -145,6 +144,29 @@ local function inspect_project(root)
   return cached
 end
 
+local function native_workspace(root)
+  local scope = inspect_project(root)
+  if not scope.command then
+    return
+  end
+  if scope.automatic ~= "tsgo" then
+    return root
+  end
+  for _, dir in ipairs(project_dirs(root)) do
+    if vim.fs.basename(dir) == "node_modules" then
+      break
+    end
+    if vim.fn.filereadable(dir .. "/tsconfig.json") == 1 or vim.fn.filereadable(dir .. "/jsconfig.json") == 1 then
+      local owner = inspect_project(dir)
+      if owner.automatic == "tsgo" and vim.deep_equal(owner.command, scope.command) then
+        return dir
+      end
+      break
+    end
+  end
+  return root
+end
+
 function M.native_command(root)
   return inspect_project(root).command
 end
@@ -160,73 +182,124 @@ function M.selected(root)
   return project.automatic
 end
 
+local function detach_incompatible(bufnr, server, workspace)
+  for _, client in ipairs(vim.lsp.get_clients({ bufnr = bufnr, _uninitialized = true })) do
+    if
+      (client.name == "tsgo" or client.name == "vtsls")
+      and (client.name ~= server or client.config.root_dir ~= workspace)
+    then
+      vim.lsp.buf_detach_client(bufnr, client.id)
+      if not next(client.attached_buffers) then
+        client:stop(true)
+      end
+    end
+  end
+end
+
 function M.root_dir(server)
   return function(bufnr, on_dir)
     local root = M.root(bufnr)
     if not root or M.selected(root) ~= server then
       return
     end
-    if server == "tsgo" and not M.native_command(root) then
+    local workspace
+    if server == "tsgo" then
+      workspace = native_workspace(root)
+    else
+      workspace = root
+    end
+    detach_incompatible(bufnr, server, workspace)
+    if not workspace then
       vim.notify_once(
         "Native TypeScript is unavailable for " .. root .. ". Install tsc with :MasonInstall tsc.",
         vim.log.levels.WARN
       )
       return
     end
-    on_dir(root)
+    on_dir(workspace)
   end
-end
-
-local function restart_project_clients(root, old_server)
-  for _, client in ipairs(vim.lsp.get_clients({ name = old_server })) do
-    if client.config.root_dir == root then
-      client:stop(true)
-    end
-  end
-  vim.lsp.enable({ "vtsls", "tsgo" })
 end
 
 local function refresh_project(root, force)
   local old = project_cache[root]
   if not old or (not force and vim.uv.now() - old.checked_at < CACHE_MS) then
-    return
+    return false
   end
 
   local old_server = M.selected(root)
   project_cache[root] = nil
   local new_server = M.selected(root)
-  local new_command = M.native_command(root)
-  if old_server ~= new_server or (new_server == "tsgo" and not vim.deep_equal(old.command, new_command)) then
-    restart_project_clients(root, old_server)
+  local new = inspect_project(root)
+  if not vim.deep_equal(old.command, new.command) then
+    for _, client in ipairs(vim.lsp.get_clients({ name = "tsgo", _uninitialized = true })) do
+      if client.config.root_dir == root then
+        client:stop(true)
+      end
+    end
+    return true
   end
+  return old_server ~= new_server or old.automatic ~= new.automatic
+end
+
+local refresh_scheduled = false
+local function enable_servers()
+  if refresh_scheduled then
+    return
+  end
+  refresh_scheduled = true
+  vim.schedule(function()
+    refresh_scheduled = false
+    vim.lsp.enable({ "vtsls", "tsgo" })
+  end)
 end
 
 function M.refresh_all()
-  local roots = vim.tbl_keys(project_cache)
-  for _, root in ipairs(roots) do
+  for _, root in ipairs(vim.tbl_keys(project_cache)) do
     refresh_project(root, true)
   end
+  enable_servers()
 end
 
 vim.api.nvim_create_autocmd("BufEnter", {
   group = vim.api.nvim_create_augroup("TsLspProjectCache", { clear = true }),
   callback = function(args)
     local root = M.root(args.buf)
-    if root then
-      refresh_project(root, false)
+    if not root then
+      return
+    end
+    if refresh_project(root, false) then
+      enable_servers()
+      return
+    end
+    local client = vim.lsp.get_clients({ bufnr = args.buf, name = "tsgo", _uninitialized = true })[1]
+    if client and (M.selected(root) ~= "tsgo" or client.config.root_dir ~= native_workspace(root)) then
+      enable_servers()
     end
   end,
 })
 
-vim.api.nvim_create_autocmd("BufWritePost", {
+vim.api.nvim_create_autocmd({ "BufWritePre", "BufWritePost" }, {
   group = "TsLspProjectCache",
-  pattern = vim.list_extend({ "package.json" }, lockfiles),
+  pattern = root_markers,
   callback = function(args)
-    local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(args.buf))
-    for root in pairs(project_cache) do
-      if vim.tbl_contains(project_dirs(root), dir) then
-        refresh_project(root, true)
+    if args.event == "BufWritePre" then
+      vim.b[args.buf].ts_lsp_new_marker = vim.uv.fs_stat(args.match) == nil
+      return
+    end
+
+    local changed = vim.b[args.buf].ts_lsp_new_marker
+    vim.b[args.buf].ts_lsp_new_marker = nil
+    local file = vim.fs.basename(args.match)
+    if file ~= "tsconfig.json" and file ~= "jsconfig.json" then
+      local dir = vim.fs.dirname(args.match)
+      for _, root in ipairs(vim.tbl_keys(project_cache)) do
+        if vim.tbl_contains(project_dirs(root), dir) then
+          changed = refresh_project(root, true) or changed
+        end
       end
+    end
+    if changed then
+      enable_servers()
     end
   end,
 })
@@ -246,7 +319,7 @@ function M.switch()
   end
 
   overrides[root] = next_server
-  restart_project_clients(root, current)
+  enable_servers()
   vim.notify("TypeScript LSP for " .. root .. ": " .. next_server .. " (manual)", vim.log.levels.INFO)
 end
 
@@ -258,12 +331,11 @@ function M.auto()
   end
 
   local current = M.selected(root)
-  local old_command = M.native_command(root)
   overrides[root] = nil
-  project_cache[root] = nil
+  local changed = refresh_project(root, true)
   local selected = M.selected(root)
-  if current ~= selected or (selected == "tsgo" and not vim.deep_equal(old_command, M.native_command(root))) then
-    restart_project_clients(root, current)
+  if changed or current ~= selected then
+    enable_servers()
   end
   vim.notify("TypeScript LSP for " .. root .. ": " .. selected .. " (auto)", vim.log.levels.INFO)
 end

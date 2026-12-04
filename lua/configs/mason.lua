@@ -64,7 +64,6 @@ require("mason-registry"):on(
   vim.schedule_wrap(function(pkg)
     if pkg.name == "vtsls" or pkg.name == "tsc" then
       require("utils.ts_lsp").refresh_all()
-      vim.lsp.enable({ "vtsls", "tsgo" })
     end
   end)
 )
