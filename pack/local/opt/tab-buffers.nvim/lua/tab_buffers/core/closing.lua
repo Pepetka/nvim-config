@@ -9,18 +9,19 @@ end
 ---@param owners integer
 ---@param modified boolean
 ---@param force? boolean
----@param foreign_window boolean
----@return string?
-function M.blocker(owners, modified, force, foreign_window)
-  if owners ~= 1 then
-    return nil
+---@param reference? "review"|"unmanaged"
+---@return "detach"|"delete"|nil, string?
+function M.action(owners, modified, force, reference)
+  if owners > 1 then
+    return "detach"
   end
   if modified and not force then
-    return "unsaved changes"
+    return nil, "unsaved changes"
   end
-  if foreign_window then
-    return "buffer is still displayed in an unmanaged window"
+  if reference == "unmanaged" then
+    return nil, "buffer is still displayed in an unmanaged window"
   end
+  return reference == "review" and "detach" or "delete"
 end
 
 ---@param buffers integer[]

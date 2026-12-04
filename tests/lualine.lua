@@ -435,6 +435,49 @@ local function check(mode)
     return frames[#frames].status:find(branch .. " ", 1, true) ~= nil
   end, "A file skipped by Gitsigns hid the branch")
 
+  vim.fn.writefile({ "{}" }, repo .. "/package.json")
+  vim.fn.writefile({ "{}" }, repo .. "/tsconfig.json")
+  vim.fn.writefile({ "{}" }, repo .. "/.oxlintrc.json")
+  vim.fn.writefile({ "export const value = 1" }, repo .. "/index.ts")
+  request("nvim_command", { "edit " .. repo .. "/index.ts" })
+
+  local function expect_ready(name)
+    wait(function()
+      local status = frames[#frames].status
+      local _, checks = status:gsub("✓", "")
+      return checks == 1 and status:find("✓ " .. name, 1, true) ~= nil
+    end, "Expected one ready indicator for " .. name)
+  end
+
+  local function progress(name, token, kind)
+    lua(
+      [[
+      local name, token, kind = ...
+      local client = assert(vim.lsp.get_clients({ bufnr = 0, name = name })[1])
+      vim.lsp.handlers["$/progress"](nil, { token = token, value = { kind = kind, title = token } }, { client_id = client.id })
+    ]],
+      { name, token, kind }
+    )
+  end
+
+  expect_ready("tsgo")
+  assert(
+    lua([[return vim.wait(5000, function() return #vim.lsp.get_clients({ bufnr = 0, name = "oxlint" }) == 1 end)]])
+  )
+  progress("oxlint", "lint", "begin")
+  request("nvim_command", { "TsLspSwitch" })
+  expect_ready("vtsls")
+  progress("oxlint", "lint", "end")
+  progress("vtsls", "index", "begin")
+  progress("vtsls", "check", "begin")
+  progress("vtsls", "index", "end")
+  wait(function()
+    local status = frames[#frames].status
+    return not status:find("✓", 1, true) and vim.fn.match(status, [[\v[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] vtsls]]) >= 0
+  end, "Expected one busy indicator for vtsls")
+  progress("vtsls", "check", "end")
+  expect_ready("vtsls")
+
   vim.fn.chansend(child, vim.mpack.encode({ 2, "nvim_command", { "qa!" } }))
   wait(function()
     return exit_code ~= nil
@@ -444,7 +487,7 @@ local function check(mode)
   print(
     "Lualine UI passed ("
       .. mode
-      .. "): first frame, native position/progress, Unicode, scroll, search, recording, splits and floats"
+      .. "): first frame, native position/progress, Unicode, scroll, search, recording, splits, floats and LSP progress"
   )
 end
 

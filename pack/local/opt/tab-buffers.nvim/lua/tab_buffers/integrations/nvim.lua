@@ -60,9 +60,12 @@ function M.new()
   ---@param tab integer
   ---@return TabBuffersTabFacts
   function adapter.tab(tab)
+    local valid = api.nvim_tabpage_is_valid(tab)
+    local excluded = valid and vim.t[tab].tab_buffers_excluded == true
     return {
-      valid = api.nvim_tabpage_is_valid(tab),
-      excluded = api.nvim_tabpage_is_valid(tab) and vim.t[tab].tab_buffers_excluded == true,
+      valid = valid,
+      excluded = excluded,
+      review = excluded and require("tab_buffers.integrations.diffview").is_review(tab),
     }
   end
 

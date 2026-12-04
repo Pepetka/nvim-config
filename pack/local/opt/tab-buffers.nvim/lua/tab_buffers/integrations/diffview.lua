@@ -1,5 +1,6 @@
 local api = vim.api
 local buffers = require("tab_buffers")
+local windows = require("tab_buffers.integrations.windows")
 local M = {}
 local review_rules = require("tab_buffers.core.reviews")
 local views = review_rules.new()
@@ -86,32 +87,28 @@ local function go(new_tab)
       cursor = api.nvim_win_get_cursor(win)
     end
   end
-  ---@param tab? integer
-  ---@return boolean
-  local function available(tab)
-    return tab ~= nil
-      and api.nvim_tabpage_is_valid(tab)
-      and vim.t[tab].tab_buffers_excluded ~= true
-      and not views.get(tab)
-  end
-  local target
-  if not new_tab then
-    local tabs = api.nvim_list_tabpages()
-    local previous = tabs[vim.fn.tabpagenr("#")]
-    target = review_rules.destination(tabs, previous, available)
-  end
   local buf = vim.fn.bufadd(file.absolute_path)
   vim.fn.bufload(buf)
   vim.bo[buf].buflisted = true
-  if not target then
-    vim.cmd.tabnew()
-    target = api.nvim_get_current_tabpage()
+  local win
+  if not new_tab then
+    local tabs = api.nvim_list_tabpages()
+    local previous = tabs[vim.fn.tabpagenr("#")]
+    win = review_rules.destination_window(tabs, previous, function(tab)
+      if not views.get(tab) then
+        return windows.edit_window(tab, buf)
+      end
+    end)
   end
-  local _, err = buffers.add(buf, { tab = target })
+  if not win then
+    vim.cmd.tabnew()
+    win = api.nvim_get_current_win()
+  end
+  local _, err = buffers.add(buf, { win = win })
   if err then
     return nil, err
   end
-  local opened, message = buffers.open(buf, { tab = target })
+  local opened, message = buffers.open(buf, { win = win })
   if opened and cursor then
     local line = math.min(cursor[1], api.nvim_buf_line_count(buf))
     local text = api.nvim_buf_get_lines(buf, line - 1, line, false)[1] or ""

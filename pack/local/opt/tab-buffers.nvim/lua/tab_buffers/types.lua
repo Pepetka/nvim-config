@@ -110,6 +110,7 @@
 ---@class TabBuffersTabFacts
 ---@field valid boolean
 ---@field excluded boolean
+---@field review? boolean
 
 ---@class TabBuffersWindowFacts
 ---@field valid boolean

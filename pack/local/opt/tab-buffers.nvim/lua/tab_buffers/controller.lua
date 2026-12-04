@@ -218,6 +218,25 @@ function M.new(adapter)
     return { force = force == true, wipe = config.delete == "wipeout" }
   end
 
+  ---@param tab integer? owner being closed, nil after a tab has closed
+  ---@param buf integer
+  ---@param force? boolean
+  ---@return "detach"|"delete"|nil, string?
+  local function close_action(tab, buf, force)
+    local reference
+    for _, win in ipairs(displaying(buf)) do
+      local other = adapter.window_tab(win)
+      if other ~= tab or not working(win) then
+        if not tab_facts(other).review then
+          reference = "unmanaged"
+          break
+        end
+        reference = "review"
+      end
+    end
+    return closing.action(#model:owners(buf), buffer_facts(buf).modified, force, reference)
+  end
+
   ---@param report TabBuffersResult
   ---@param prefix string
   ---@return nil
@@ -269,12 +288,8 @@ function M.new(adapter)
       local candidate = candidates[buf]
       candidate.error = recovery_errors[buf]
       if basic(buf) and #model:owners(buf) == 0 then
-        local reason
-        if #displaying(buf) > 0 then
-          reason = "buffer is still displayed in an unmanaged window"
-        elseif buffer_facts(buf).modified and not candidate.force then
-          reason = "unsaved changes"
-        else
+        local action, reason = close_action(nil, buf, candidate.force)
+        if action == "delete" then
           invalidate()
           local ok, err = pcall(adapter.delete_buffer, buf, delete_options(candidate.force))
           if not ok then
@@ -859,21 +874,6 @@ function M.new(adapter)
 
   ---@param tab integer
   ---@param buf integer
-  ---@param force? boolean
-  ---@return string?
-  local function blocker(tab, buf, force)
-    local foreign = false
-    for _, win in ipairs(displaying(buf)) do
-      if adapter.window_tab(win) ~= tab or not working(win) then
-        foreign = true
-        break
-      end
-    end
-    return closing.blocker(#model:owners(buf), buffer_facts(buf).modified, force, foreign)
-  end
-
-  ---@param tab integer
-  ---@param buf integer
   ---@param excluded table<integer, boolean>
   ---@return integer?
   local function replacement(tab, buf, excluded)
@@ -984,14 +984,14 @@ function M.new(adapter)
       end
       local excluded = {}
       for _, buf in ipairs(targets) do
-        if not blocker(ctx.tab, buf, opts.force) then
+        if close_action(ctx.tab, buf, opts.force) then
           excluded[buf] = true
         end
       end
       for _, buf in ipairs(targets) do
         if basic(buf) and model:contains(ctx.tab, buf) then
-          local reason = blocker(ctx.tab, buf, opts.force)
-          if not reason then
+          local action, reason = close_action(ctx.tab, buf, opts.force)
+          if action then
             local committed = false
             local ok, message = replace_windows(ctx.tab, buf, excluded, function()
               if not managed(ctx.tab) or not basic(buf) then
@@ -1000,11 +1000,11 @@ function M.new(adapter)
               if not model:contains(ctx.tab, buf) then
                 return
               end
-              if #model:owners(buf) == 1 then
-                local current_reason = blocker(ctx.tab, buf, opts.force)
-                if current_reason then
-                  error(current_reason)
-                end
+              local current_action, current_reason = close_action(ctx.tab, buf, opts.force)
+              if not current_action then
+                error(current_reason)
+              end
+              if current_action == "delete" then
                 local deleted, failure = pcall(adapter.delete_buffer, buf, delete_options(opts.force))
                 if not deleted then
                   if context_rules.basic(adapter.buffer(buf)) then

@@ -86,8 +86,9 @@ No build step. Package-info has focused Node and headless Neovim tests
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u ./init.lua -i NONE -n -c 'lua dofile("tests/scrollbar.lua")'` — native scrollbar search, Git marks, diagnostics, splits, folds, fold-column clicks and themes
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/theme_startup.lua` — first dashboard frame, theme changes, resize and reopen with a real RPC UI
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/lualine.lua` — statusline position/progress, search count,
-  recording, splits, floats and per-event renders with a real RPC UI
+  recording, splits, floats, per-event renders and progress with `tsgo`, `vtsls` and Oxlint in a real RPC UI
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/lualine_startup.lua` — native TUI startup without a black band
+- `NVIM_LOG_FILE=/dev/null nvim --clean --headless -i NONE -n -l tests/gitsigns_blame.lua` — open a commit from blame with `e` and close it with `<leader>x`
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/image.lua` — image buffers, fzf previews and
   Kitty placements in a native TUI; requires ImageMagick and fzf
 - `stylua --check .` — verify formatting

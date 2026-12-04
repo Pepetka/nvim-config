@@ -156,10 +156,11 @@ test("replacement skips selected and ineligible neighbors and prefers right", fu
 end)
 
 test("closure policy protects modified and externally displayed exclusive buffers", function()
-  equal(closing.blocker(1, true, false, true), "unsaved changes")
-  equal(closing.blocker(1, false, true, true), "buffer is still displayed in an unmanaged window")
-  equal(closing.blocker(2, true, true, true), nil)
-  equal(closing.blocker(1, true, true, false), nil)
+  equal({ closing.action(1, true, false, "review") }, { [2] = "unsaved changes" })
+  equal({ closing.action(1, false, true, "unmanaged") }, { [2] = "buffer is still displayed in an unmanaged window" })
+  equal(closing.action(2, true, false, "unmanaged"), "detach")
+  equal(closing.action(1, false, false, "review"), "detach")
+  equal(closing.action(1, true, true), "delete")
 end)
 
 test("reconciliation considers snapshots of never-enrolled tabs exactly once", function()
@@ -282,10 +283,10 @@ test("review close respects external exclusion changes and prunes expired handle
   end)
   equal(registry.get(2), nil)
   equal(
-    reviews.destination({ 1, 2 }, 2, function()
-      return true
+    reviews.destination_window({ 1, 2 }, 2, function(tab)
+      return tab + 100
     end),
-    2
+    102
   )
 end)
 

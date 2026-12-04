@@ -1,6 +1,30 @@
 local gitsigns = require("gitsigns")
 local map_opts = require("utils.map_opts")
 
+vim.api.nvim_create_autocmd("FileType", {
+  group = vim.api.nvim_create_augroup("GitsignsCommitMappings", { clear = true }),
+  pattern = "git",
+  callback = function(args)
+    local buf = args.buf
+    if vim.bo[buf].buftype ~= "nofile" or not vim.startswith(vim.api.nvim_buf_get_name(buf), "gitsigns://") then
+      return
+    end
+    vim.keymap.set("n", "<leader>x", function()
+      local previous = vim.fn.bufnr("#")
+      if previous > 0 and require("tab_buffers").contains(previous) then
+        vim.cmd.buffer(previous)
+      elseif vim.fn.winnr("$") > 1 or vim.fn.tabpagenr("$") > 1 then
+        vim.cmd.close()
+      else
+        vim.cmd.enew()
+      end
+      if vim.api.nvim_buf_is_valid(buf) and #vim.fn.win_findbuf(buf) == 0 then
+        vim.api.nvim_buf_delete(buf, {})
+      end
+    end, map_opts("Git: Close commit", { buffer = buf }))
+  end,
+})
+
 gitsigns.setup({
   signs = {
     add = { text = "┃" },

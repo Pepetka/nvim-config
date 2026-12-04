@@ -338,25 +338,32 @@ function M.setup()
 
   local editable_file = all(conditions.buffer_not_empty, conditions.buffer_editable)
 
-  local preferred_servers = { "svelte", "vtsls", "tsgo" }
+  local server_priority = { svelte = 1, vtsls = 2, tsgo = 3 }
+  local spinner = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
 
   ---@return string
-  local function lsp_name()
+  local function lsp_status()
     local filetype = vim.bo.filetype
-    local supported, first = {}, nil
+    local selected
+    local priority = math.huge
     for _, client in ipairs(vim.lsp.get_clients({ bufnr = 0 })) do
       local filetypes = (client.config --[[@as vim.lsp.Config]]).filetypes
-      if filetypes and vim.tbl_contains(filetypes, filetype) then
-        supported[client.name] = true
-        first = first or client.name
+      local rank = server_priority[client.name] or 4
+      if rank < priority and filetypes and vim.list_contains(filetypes, filetype) then
+        selected, priority = client, rank
       end
     end
-    for _, name in ipairs(preferred_servers) do
-      if supported[name] then
-        return name
-      end
+    if not selected then
+      return ""
     end
-    return first or ""
+    local icon = "✓"
+    if next(selected.progress.pending) then
+      icon = spinner[math.floor(vim.uv.hrtime() / 80e6) % #spinner + 1]
+    end
+    if not conditions.width_gt_60() then
+      return icon
+    end
+    return icon .. "%#ConfigStatusLsp# " .. escape(selected.name) .. " %#ConfigStatusGap# "
   end
 
   local config = {
@@ -429,17 +436,8 @@ function M.setup()
       },
       lualine_x = {
         {
-          "lsp_status",
-          show_name = false,
-          icons_enabled = false,
-        },
-        {
-          function()
-            local name = lsp_name()
-            return name ~= "" and "%#ConfigStatusLsp# " .. escape(name) .. " %#ConfigStatusGap# " or ""
-          end,
-          cond = conditions.width_gt_60,
-          padding = 0,
+          lsp_status,
+          padding = { left = 1, right = 0 },
         },
         {
           "diff",
@@ -545,6 +543,13 @@ function M.setup()
     group = group,
     callback = function(args)
       lualine.refresh({ scope = "window", place = { "statusline" }, force = args.event == "VimEnter" })
+    end,
+  })
+  vim.api.nvim_create_autocmd("LspProgress", {
+    group = group,
+    pattern = { "begin", "end" },
+    callback = function()
+      lualine.refresh({ scope = "window", place = { "statusline" } })
     end,
   })
   -- Neovim redraws the statusline for cursor moves, but not for :nohlsearch, * without a jump or in-place edits.

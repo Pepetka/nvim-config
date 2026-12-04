@@ -166,8 +166,9 @@ for tab-local navigation.
 Shared close changes only the target tab. Its working windows get a remaining buffer to the right,
 otherwise to the left. When no member remains, they show an empty placeholder; placeholders that are
 hidden without being edited or named are wiped, so closing a tab's last buffer does not leave `[No Name]` behind. Bulk-close replacements skip other permitted closing targets. Exclusive close
-uses `nvim_buf_delete` according to the `delete` setting after safety checks. Modified exclusive buffers require explicit force; buffers
-still referenced by unmanaged windows are retained. Failures preserve membership and restore affected
+uses `nvim_buf_delete` according to the `delete` setting after safety checks. Modified exclusive buffers require explicit force.
+A live Diffview reference keeps the buffer loaded after its last ordinary tab releases it. Other unmanaged
+windows still block exclusive closure. Failures preserve membership and restore affected
 window buffers where the handles remain valid. Other tabs and normal split layouts are preserved.
 
 Bulk close closes permitted targets and leaves failures owned by the tab. A zero-target operation
@@ -400,15 +401,17 @@ in ordinary tabs remains intact. Our management functions do nothing in review t
 close/open requests; Diffview owns their windows, navigation, cleanup and modified-index checks.
 Use `DiffviewClose` or its `q` mapping to close a review.
 
-`gf` opens the actual working-tree file in the previous ordinary tab, falling back to the first ordinary
-tab or creating one if necessary. `<C-w>gf` always creates an ordinary tab. Opening enrolls the file,
-preserves existing membership/order and special windows, and carries the review cursor when available.
+`gf` looks for an editing window in the previous tab first, then in the remaining ordinary tabs.
+Within a tab it focuses the window already showing the working-tree file or reuses an editing window,
+preferring the active one. If only panels or locked windows are available, it creates a tab.
+`<C-w>gf` always creates a tab. Opening enrolls the file, preserves existing membership/order and
+special windows, and carries the review cursor when available.
 Missing local files produce a warning without changing tabs. These callbacks also work from the file
 and history panels. Outside a review they use native `gf` behavior. Native `<C-w><C-f>` still splits
 inside the review and does not enroll its preview.
 
-A file shared with an ordinary tab keeps its text and membership when the review closes. Closing an
-exclusive ordinary member still displayed in review is refused to preserve that review's layout.
+A file shared with an ordinary tab keeps its text and membership when the review closes. Closing it in
+the ordinary tab releases that membership and preserves the live review. A later `gf` enrolls it again.
 Diffview's default `clean_up_buffers = false` should be retained: its cleanup checks physical windows,
 not hidden tab membership. Review-only real buffers may remain globally listed after Diffview closes;
 the scoped integrations hide them without changing the global buffer list.

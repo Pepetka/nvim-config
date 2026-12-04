@@ -3,32 +3,59 @@ local M = {}
 ---@type table<integer, { value: string }>
 local hidden_originals = {}
 
+---@param win integer
+---@return boolean
+local function working(win)
+  if not api.nvim_win_is_valid(win) then
+    return false
+  end
+  local cfg = api.nvim_win_get_config(win)
+  local tab = api.nvim_win_get_tabpage(win)
+  return vim.t[tab].tab_buffers_excluded ~= true
+    and cfg.relative == ""
+    and not cfg.external
+    and not vim.wo[win].previewwindow
+end
+
+---@param win integer
+---@return boolean
+local function suitable(win)
+  if not working(win) then
+    return false
+  end
+  local buf = api.nvim_win_get_buf(win)
+  return vim.bo[buf].buflisted and vim.bo[buf].buftype == ""
+end
+
+---@param tab integer
+---@param buf integer
+---@return integer?
+function M.edit_window(tab, buf)
+  local current = api.nvim_tabpage_get_win(tab)
+  local visible, fallback
+  for _, win in ipairs(api.nvim_tabpage_list_wins(tab)) do
+    if suitable(win) then
+      if api.nvim_win_get_buf(win) == buf then
+        if vim.wo[win].winfixbuf then
+          return nil
+        end
+        if win == current or not visible then
+          visible = win
+        end
+      elseif not vim.wo[win].winfixbuf and (win == current or not fallback) then
+        fallback = win
+      end
+    end
+  end
+  return visible or fallback
+end
+
 ---@return TabBuffersWindows
 function M.new()
   local windows = {}
   local closing_options = {}
   ---@type table<integer, boolean>
   local placeholders = {}
-
-  ---@param buf integer
-  ---@return boolean
-  local function basic(buf)
-    return api.nvim_buf_is_valid(buf) and vim.bo[buf].buflisted and vim.bo[buf].buftype == ""
-  end
-
-  ---@param win integer
-  ---@return boolean
-  local function working(win)
-    if not api.nvim_win_is_valid(win) then
-      return false
-    end
-    local cfg = api.nvim_win_get_config(win)
-    local tab = api.nvim_win_get_tabpage(win)
-    return vim.t[tab].tab_buffers_excluded ~= true
-      and cfg.relative == ""
-      and not cfg.external
-      and not vim.wo[win].previewwindow
-  end
 
   ---@param buf integer
   ---@return integer[]
@@ -89,11 +116,6 @@ function M.new()
   function windows.open(ctx, buf, opts)
     ---@type integer?
     local win = ctx.win
-    ---@param candidate integer
-    ---@return boolean
-    local function suitable(candidate)
-      return working(candidate) and basic(api.nvim_win_get_buf(candidate))
-    end
     if opts.win and not suitable(assert(win)) then
       return nil, "target window is not a working window"
     end

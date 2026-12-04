@@ -47,15 +47,19 @@ end
 
 ---@param tabs integer[]
 ---@param previous? integer
----@param available fun(tab: integer): boolean
+---@param find_window fun(tab: integer): integer?
 ---@return integer?
-function M.destination(tabs, previous, available)
-  if previous and available(previous) then
-    return previous
+function M.destination_window(tabs, previous, find_window)
+  local win = previous and find_window(previous)
+  if win then
+    return win
   end
   for _, tab in ipairs(tabs) do
-    if available(tab) then
-      return tab
+    if tab ~= previous then
+      win = find_window(tab)
+      if win then
+        return win
+      end
     end
   end
 end
