@@ -38,11 +38,22 @@ t.test("existing public API, parser patterns, completion and cleanup", function(
     "const a = styled.div`color: red;`;",
     "const a = styled.div<Props>`color: red;`;",
     "const a = styled(Component)<Props>`color: red;`;",
+    "const a = styled.div<Namespace.Props>`color: red;`;",
+    "const a = styled(Component)<{}>`color: red;`;",
+    "const a = styled(Component)<{ tone: string }>`color: red;`;",
     "const a = css`color: red;`;",
     "const a = keyframes`color: red;`;",
     "const a = createGlobalStyle`color: red;`;",
   }) do
     template(text, "color")
+  end
+  for _, text in ipairs({
+    "const a = other(Component)<Props>`color: red;`;",
+    "const a = styled(Component) + Props - `color: red;`;",
+    "const a = styled.div + ns.Props - `color: red;`;",
+  }) do
+    api.nvim_buf_set_lines(buf, 0, -1, false, { text })
+    assert(not plugin.context(buf, 0, assert(text:find("color", 1, true)) - 1), text)
   end
   local text = "const a = styled.div`color: ${props.😀}; padding: 1px;`;"
   local region, col = template(text, "color")

@@ -30,7 +30,6 @@ require("configs.tree")
 require("configs.fzf_lua")
 require("configs.leap")
 require("configs.gitsigns")
-require("configs.diffview")
 require("configs.toggleterm")
 require("configs.trouble")
 require("configs.tiny_inline_diagnostic")
@@ -43,5 +42,40 @@ require("configs.autotag")
 require("configs.ts_comments")
 require("configs.cursorword")
 require("configs.ai")
-require("configs.dap")
-require("configs.dap_view")
+
+require("configs.dap_signs")
+
+local function configure_on_require(names, configs)
+  local function configure()
+    for _, config in ipairs(configs) do
+      if not package.loaded[config] then
+        require(config)
+      end
+    end
+  end
+
+  for _, name in ipairs(names) do
+    if package.loaded[name] or package.preload[name] then
+      configure()
+      return
+    end
+  end
+
+  local function load(requested)
+    for _, name in ipairs(names) do
+      package.preload[name] = nil
+    end
+    -- LuaJIT marks the requested module as loading before calling its preloader.
+    package.loaded[requested] = nil
+    configure()
+    return require(requested)
+  end
+
+  for _, name in ipairs(names) do
+    package.preload[name] = load
+  end
+end
+
+-- Session restoration and command completion can request the settings module first.
+configure_on_require({ "diffview", "diffview.config" }, { "configs.diffview" })
+configure_on_require({ "dap", "dap-view", "dap-view.setup" }, { "configs.dap", "configs.dap_view" })

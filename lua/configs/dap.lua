@@ -1,7 +1,4 @@
 local dap = require("dap")
-local map = vim.keymap.set
-local map_opts = require("utils.map_opts")
-local theme_highlights = require("utils.theme_highlights")
 
 local js_debug_path = vim.fn.stdpath("data") .. "/mason/packages/js-debug-adapter/js-debug/src/dapDebugServer.js"
 
@@ -175,23 +172,6 @@ dap.configurations.go = {
   },
 }
 
-theme_highlights.register("dap", function(c)
-  return {
-    DapBreakpoint = { fg = c.error },
-    DapBreakpointCondition = { fg = c.alert },
-    DapBreakpointRejected = { fg = c.warning },
-    DapLogPoint = { fg = c.info },
-    DapStopped = { fg = c.accent },
-    DapStoppedLine = { bg = c.bg_visual },
-  }
-end)
-
-vim.fn.sign_define("DapBreakpoint", { text = "●", texthl = "DapBreakpoint" })
-vim.fn.sign_define("DapBreakpointCondition", { text = "◆", texthl = "DapBreakpointCondition" })
-vim.fn.sign_define("DapLogPoint", { text = "◉", texthl = "DapLogPoint" })
-vim.fn.sign_define("DapStopped", { text = "▶", texthl = "DapStopped", linehl = "DapStoppedLine" })
-vim.fn.sign_define("DapBreakpointRejected", { text = "✕", texthl = "DapBreakpointRejected" })
-
 dap.listeners.before.attach.dapview_config = function()
   require("dap-view").open()
 end
@@ -204,47 +184,3 @@ end
 dap.listeners.before.event_exited.dapview_config = function()
   require("dap-view").close()
 end
-
-local function opts(desc)
-  return map_opts("DAP: " .. desc, { noremap = false })
-end
-
-map("n", "<leader>db", function()
-  dap.toggle_breakpoint()
-end, opts("Toggle breakpoint"))
-
-map("n", "<leader>dB", function()
-  dap.set_breakpoint(vim.fn.input("Breakpoint condition: "))
-end, opts("Conditional breakpoint"))
-
-map("n", "<leader>dc", function()
-  dap.continue()
-end, opts("Continue / start debugging"))
-
-map("n", "<leader>dC", function()
-  dap.run_to_cursor()
-end, opts("Run to cursor"))
-
-map("n", "<leader>do", function()
-  dap.step_over()
-end, opts("Step over"))
-
-map("n", "<leader>di", function()
-  dap.step_into()
-end, opts("Step into"))
-
-map("n", "<leader>dO", function()
-  dap.step_out()
-end, opts("Step out"))
-
-map("n", "<leader>dl", function()
-  dap.run_last()
-end, opts("Run last configuration"))
-
-map("n", "<leader>dt", function()
-  dap.terminate()
-end, opts("Terminate session"))
-
-map("n", "<leader>dr", function()
-  dap.repl.toggle()
-end, opts("Toggle REPL"))

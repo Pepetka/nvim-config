@@ -24,6 +24,9 @@ Personal Neovim configuration (Lua, Neovim 0.12+, `vim.pack`). Targets the live 
 
 Plugin groups in `lua/plugins/init.lua` load in order: `shared` → `core` → `workflow` → `ui` → `extras`.
 
+DAP and Diffview register their commands and mappings at startup. Their first use loads the host settings,
+including when command completion or session restoration requests those settings first.
+
 ## Key Files
 
 - `init.lua` — entry point
@@ -88,6 +91,7 @@ No build step. Package-info has focused Node and headless Neovim tests
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/lualine.lua` — statusline position/progress, search count,
   recording, splits, floats, per-event renders and progress with `tsgo`, `vtsls` and Oxlint in a real RPC UI
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/lualine_startup.lua` — native TUI startup without a black band
+- `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/workflow_startup.lua` — first use of DAP and Diffview from commands, completion and Lua
 - `NVIM_LOG_FILE=/dev/null nvim --clean --headless -i NONE -n -l tests/gitsigns_blame.lua` — open a commit from blame with `e` and close it with `<leader>x`
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/image.lua` — image buffers, fzf previews and
   Kitty placements in a native TUI; requires ImageMagick and fzf

@@ -60,6 +60,31 @@ map("n", "<leader>lT", "<cmd>TsLspSwitch<cr>", map_opts("LSP: Switch TypeScript 
 map("n", "<leader>lA", "<cmd>TsLspAuto<cr>", map_opts("LSP: Restore automatic TypeScript server"))
 map("n", "<leader>lI", "<cmd>TsLspInfo<cr>", map_opts("LSP: Show TypeScript server choice"))
 
+map("n", "<leader>go", "<cmd>DiffviewOpen<cr>", map_opts("Git: Open diffview"))
+
+local function dap_map(key, action, desc)
+  map("n", "<leader>d" .. key, action, map_opts("DAP: " .. desc, { noremap = false }))
+end
+
+dap_map("b", "<cmd>DapToggleBreakpoint<cr>", "Toggle breakpoint")
+dap_map("B", function()
+  require("dap").set_breakpoint(vim.fn.input("Breakpoint condition: "))
+end, "Conditional breakpoint")
+dap_map("c", "<cmd>DapContinue<cr>", "Continue / start debugging")
+dap_map("C", function()
+  require("dap").run_to_cursor()
+end, "Run to cursor")
+dap_map("o", "<cmd>DapStepOver<cr>", "Step over")
+dap_map("i", "<cmd>DapStepInto<cr>", "Step into")
+dap_map("O", "<cmd>DapStepOut<cr>", "Step out")
+dap_map("l", function()
+  require("dap").run_last()
+end, "Run last configuration")
+dap_map("t", "<cmd>DapTerminate<cr>", "Terminate session")
+dap_map("r", "<cmd>DapToggleRepl<cr>", "Toggle REPL")
+dap_map("v", "<cmd>DapViewToggle<cr>", "Toggle dap-view")
+dap_map("w", "<cmd>DapViewWatch<cr>", "Add watch expression")
+
 -- ═══════════════════════════════════════════════════════════════
 --  Toggle options
 -- ═══════════════════════════════════════════════════════════════

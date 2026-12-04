@@ -1,5 +1,4 @@
 local diffview = require("diffview")
-local map = vim.keymap.set
 local map_opts = require("utils.map_opts")
 local tab_buffers = require("tab_buffers.integrations.diffview")
 
@@ -70,9 +69,3 @@ diffview.setup({
     },
   },
 })
-
-local function opts(desc)
-  return map_opts("Git: " .. desc)
-end
-
-map("n", "<leader>go", "<cmd>DiffviewOpen<cr>", opts("Open diffview"))

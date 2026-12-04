@@ -1,6 +1,4 @@
 local dv = require("dap-view")
-local map = vim.keymap.set
-local map_opts = require("utils.map_opts")
 
 dv.setup({
   winbar = {
@@ -25,15 +23,3 @@ dv.setup({
   follow_tab = false,
   switchbuf = "usetab,uselast",
 })
-
-local function opts(desc)
-  return map_opts("DAP: " .. desc, { noremap = false })
-end
-
-map("n", "<leader>dv", function()
-  dv.toggle()
-end, opts("Toggle dap-view"))
-
-map("n", "<leader>dw", function()
-  dv.add_expr()
-end, opts("Add watch expression"))
