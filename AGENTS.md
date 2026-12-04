@@ -72,9 +72,11 @@ No build step. Package-info has focused Node and headless Neovim tests
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/file_linters.lua` — Go package diagnostics,
   Markdown configuration, unsaved Ruff diagnostics, shell syntax and EditorConfig, including duplicate process checks
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/ts_lsp.lua` — TypeScript version ranges,
-  project boundaries and missing compiler handling
+  project boundaries, vtsls Svelte plugin selection and missing compiler handling
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u ./init.lua -i NONE -n -c 'lua dofile("tests/ts_lsp_workspace.lua")'` —
   shared native TypeScript clients, package overrides and new compiler configs with Mason's `tsc` and `vtsls`
+- `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/vtsls_definition.lua` — cold definition
+  requests, local bindings and navigation cancellation
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/blink_css.lua` — completion order inside
   styled templates and TypeScript fallback with a pending LSP request
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/blink_accept.lua` — vtsls auto-import

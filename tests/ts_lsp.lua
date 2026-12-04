@@ -77,6 +77,48 @@ local ok, err = xpcall(function()
   expect_workspace("native/independent/app", "native/independent/app")
   expect_workspace("native/node_modules/dependency", "native/node_modules/dependency")
 
+  vim.env.NODE_PATH, vim.env.NODE_OPTIONS = nil, nil
+  local vtsls = dofile("lsp/vtsls.lua")
+  local function has_svelte_plugin()
+    local config = { root_dir = vim.uv.fs_realpath(root .. "/web"), settings = vim.deepcopy(vtsls.settings) }
+    local tsserver = assert(vim.tbl_get(config.settings, "vtsls", "tsserver"))
+    table.insert(tsserver.globalPlugins, { name = "another-plugin" })
+    vtsls.before_init({}, config)
+    assert(tsserver.globalPlugins[#tsserver.globalPlugins].name == "another-plugin")
+    return tsserver.globalPlugins[1].name == "typescript-svelte-plugin"
+  end
+  put("web/yarn.lock")
+  put("web/node_modules/.keep")
+  put("web/tsconfig.json", '{"compilerOptions":{"plugins":[{"name":"next"}]}}')
+  put("web/package.json", "{}")
+  assert(not has_svelte_plugin(), "plain standalone project loaded the Svelte plugin")
+  put("web/package.json", '{"peerDependencies":{"svelte":"^5"}}')
+  assert(has_svelte_plugin(), "declared Svelte dependency")
+  put("web/package.json", '{"workspaces":["packages/*"]}')
+  assert(has_svelte_plugin(), "a workspace can contain Svelte packages")
+  put("web/package.json", "{}")
+  for _, config in ipairs({
+    '{"extends":"./base.json"}',
+    '{"references":[{"path":"../ui"}]}',
+    '{"compilerOptions":{"plugins":[{"name":"typescript-svelte-plugin","assumeIsSvelteProject":true}]}}',
+    "{ /* JSONC */ }",
+  }) do
+    put("web/tsconfig.json", config)
+    assert(has_svelte_plugin(), "project-specific Svelte detection: " .. config)
+  end
+  put("web/tsconfig.json", "{}")
+  put("web/svelte.config.mjs")
+  assert(has_svelte_plugin(), "Svelte config")
+  assert(vim.fn.delete(root .. "/web/svelte.config.mjs") == 0)
+  put("web/.pnp.cjs")
+  assert(has_svelte_plugin(), "Plug'n'Play resolver")
+  assert(vim.fn.delete(root .. "/web/.pnp.cjs") == 0)
+  put("node_modules/svelte/package.json", "{}")
+  assert(has_svelte_plugin(), "Svelte module resolved from an ancestor")
+  assert(vim.fn.delete(root .. "/node_modules/svelte", "rf") == 0)
+  put("web/node_modules/svelte/package.json", "{}")
+  assert(has_svelte_plugin(), "installed transitive Svelte dependency")
+
   vim.env.XDG_DATA_HOME = root .. "/data"
   vim.env.PATH = root .. "/bin"
   put("missing/package.json", "{}")

@@ -275,6 +275,11 @@ Accepting a vtsls auto-import inserts the name immediately. Blink applies the im
 buffer when the server responds, including after you switch files. If you edit the same import range
 before the response arrives, Blink keeps your edit.
 
+With vtsls, pressing `gd` on an imported symbol while the project is loading waits for its definition.
+Local variables and parameters can still jump immediately, and completions remain available during loading.
+Standalone projects with a basic TypeScript or JavaScript config and a `node_modules` install skip the Mason
+Svelte plugin when Svelte is absent. Workspaces, inherited configs and Plug'n'Play retain the plugin's own detection.
+
 The native server (`tsgo`) is the default, including for TypeScript 6 and projects with no known TypeScript
 version. An installed TypeScript below 6 or a declared range that requires it selects `vtsls`. The native
 server uses a local TypeScript 7+ or `tsgo` binary when available, with Mason's `tsc` as the fallback.

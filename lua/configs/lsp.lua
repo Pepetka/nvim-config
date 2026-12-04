@@ -113,7 +113,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
       pcall(vim.keymap.del, keymap[1], keymap[2], { buffer = bufnr })
     end
 
-    map("n", "gd", vim.lsp.buf.definition, opts("Go to Definition"))
+    map("n", "gd", require("utils.ts_definition"), opts("Go to Definition"))
     map("n", "gD", vim.lsp.buf.declaration, opts("Go to Declaration"))
     map("n", "grr", vim.lsp.buf.references, opts("References"))
     map("n", "gri", vim.lsp.buf.implementation, opts("Implementation"))
