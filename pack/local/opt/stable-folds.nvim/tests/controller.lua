@@ -533,6 +533,27 @@ t.test("failed window updates retry pending new-fold openings without repeating 
   assert(state.restored[10] == restored_one)
 end)
 
+t.test("single-line edits inspect only possible starts in an applied flat window", function()
+  local folds, adapter, state = fixtures.new()
+  state.contexts[20].minlines = 1
+  table.insert(state.raw[1], { start_row = 1, start_col = 0, end_row = 3, end_col = 1 })
+  folds.setup()
+  folds.attach(10)
+  folds.attach(20)
+  local inspected = {}
+  adapter.closed = function(win, positions, _, inline)
+    local rows = {}
+    for _, mark in ipairs(positions) do
+      rows[#rows + 1] = mark.line
+    end
+    inspected[win] = { rows, inline }
+    return {}
+  end
+  state.watchers[1]({ start_row = 7, start_col = 1, old_rows = 0, new_rows = 0 })
+  t.equal(inspected[10], { { 1, 6 }, true })
+  t.equal(inspected[20], { { 1, 2, 6 }, false })
+end)
+
 t.test("a previously unobservable child is captured when it becomes observable during an edit burst", function()
   local folds, _, state = fixtures.new()
   folds.setup()

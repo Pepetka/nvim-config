@@ -340,10 +340,28 @@ function M.new()
 
   ---@param win integer
   ---@param positions StableFoldsPosition[]
-  ---@param adjust? fun(shifted: boolean): nil
+  ---@param adjust? StableFoldsAdjustView
+  ---@param flat_inline? boolean A single-line edit with the previously applied flat fold levels.
   ---@return table<integer, boolean>
-  function adapter.closed(win, positions, adjust)
+  function adapter.closed(win, positions, adjust, flat_inline)
     return api.nvim_win_call(win, function()
+      local function level_rises(row, depth)
+        local level = vim.fn.foldlevel(row)
+        return level > 0 and (not depth or level >= depth) and level > vim.fn.foldlevel(row - 1)
+      end
+      if flat_inline then
+        local states = {}
+        for _, mark in ipairs(positions) do
+          local row = mark.line
+          if row then
+            local closed = vim.fn.foldclosed(row) == row
+            if not mark.hidden or closed or level_rises(row) then
+              states[mark.id] = closed
+            end
+          end
+        end
+        return states
+      end
       local count = api.nvim_buf_line_count(0)
       for _, mark in ipairs(positions) do
         if mark.line and mark.line > count then
@@ -385,11 +403,7 @@ function M.new()
         ---@param depth? integer
         ---@return boolean
         local function starts(row, depth)
-          if vim.fn.foldclosed(row) == row then
-            return true
-          end
-          local level = vim.fn.foldlevel(row)
-          return level > 0 and level > vim.fn.foldlevel(row - 1) and (not depth or level >= depth)
+          return vim.fn.foldclosed(row) == row or level_rises(row, depth)
         end
         for _, mark in ipairs(positions) do
           if mark.line and mark.old_line and mark.line ~= mark.old_line then
@@ -412,7 +426,7 @@ function M.new()
           if line then
             if observed[line] ~= nil then
               states[mark.id] = observed[line]
-            elseif not mark.hidden or vim.fn.foldclosed(line) == line or starts(line) then
+            elseif not mark.hidden or starts(line) then
               -- A hidden identity that is not a native start has an unknown state.
               local closed = vim.fn.foldclosed(line)
               while closed ~= -1 and closed < line do

@@ -1,5 +1,6 @@
 ---@alias StableFoldsAction fun(): nil
 ---@alias StableFoldsBeforeChange fun(edit?: StableFoldsEdit): nil
+---@alias StableFoldsAdjustView fun(shifted: boolean): nil
 
 ---@class StableFoldsEdit
 ---@field start_row integer Zero-based.
@@ -158,7 +159,7 @@
 ---@field recompute fun(win: integer): nil
 ---@field open fun(win: integer, lines: integer[]): nil
 ---@field watch fun(buf: integer, before_change: StableFoldsBeforeChange, reloaded?: StableFoldsAction, committed?: StableFoldsAction): StableFoldsAction
----@field closed fun(win: integer, positions: StableFoldsPosition[], adjust?: fun(shifted: boolean): nil): table<integer, boolean>
+---@field closed fun(win: integer, positions: StableFoldsPosition[], adjust?: StableFoldsAdjustView, flat_inline?: boolean): table<integer, boolean>
 ---@field restore fun(win: integer, states: StableFoldsFoldState[]): nil
 ---@field install fun(callbacks: StableFoldsCallbacks): nil
 ---@field uninstall StableFoldsAction

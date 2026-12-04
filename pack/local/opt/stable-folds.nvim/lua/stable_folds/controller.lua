@@ -127,6 +127,7 @@ function M.new(adapter)
     local ok, err = pcall(function()
       state.closed = state.closed or {}
       local shifted
+      local first_edit = state.pending_snapshot == nil
       local original = state.pending_snapshot or state.snapshot
       local entry = original
       if entry and edit and edit.new_rows ~= edit.old_rows then
@@ -157,23 +158,37 @@ function M.new(adapter)
         -- become observable after another edit in the same burst.
         if next(unresolved) then
           shifted = shifted or tracking.shifted(adapter.positions(buf, state.tracking.marks), edit)
+          local context = adapter.context(win)
+          local levels, starts
+          local inline = false
+          if context and original then
+            local current = cache.view(original, context, views)
+            views[win], levels = current, current.levels
+            local last = applied[win]
+            if edit and context.nestmax == 1 and last and last.view == current then
+              starts = tracking.flat_capture_rows(shifted, levels, edit)
+              inline = first_edit and edit.old_rows == 0 and edit.new_rows == 0
+            end
+          end
           local candidates = {}
           for _, mark in ipairs(shifted) do
             if unresolved[mark.id] then
-              candidates[#candidates + 1] =
-                { id = mark.id, header = mark.header, line = mark.line, old_line = mark.old_line, new = mark.new }
-            end
-          end
-          local context = adapter.context(win)
-          if context and original then
-            views[win] = cache.view(original, context, views)
-            for _, mark in ipairs(candidates) do
               local row = mark.old_line or mark.line
-              local level = row and views[win].levels[row]
-              mark.level = level and tonumber(level:match("^>(%d+)$")) or nil
-              -- Identities beyond foldnestmax or minlines have no native fold; inspect them once.
-              mark.hidden = mark.level == nil or nil
-              hidden[mark.id] = mark.hidden
+              local label = row and levels and levels[row]
+              local depth = label and tonumber(label:match("^>(%d+)$"))
+              local excluded = levels and not depth or nil
+              hidden[mark.id] = excluded
+              if not starts or starts[mark.line] or starts[row] then
+                candidates[#candidates + 1] = {
+                  id = mark.id,
+                  header = mark.header,
+                  line = mark.line,
+                  old_line = mark.old_line,
+                  new = mark.new,
+                  level = depth,
+                  hidden = excluded,
+                }
+              end
             end
           end
           local observed = with_view(win, views[win], function()
@@ -183,7 +198,7 @@ function M.new(adapter)
                 views[win] = current
                 evaluation = { win = win, view = current }
               end
-            end)
+            end, inline)
           end)
           for id, closed in pairs(observed) do
             if previous[id] == nil then

@@ -37,7 +37,7 @@ function M.collect(buf, lang, include_injections)
       for id, nodes in pairs(match) do
         if query.captures[id] == "fold" and #nodes > 0 then
           local first = vim.treesitter.get_range(nodes[1], buf, metadata[id])
-          local last = vim.treesitter.get_range(nodes[#nodes], buf, metadata[id])
+          local last = #nodes == 1 and first or vim.treesitter.get_range(nodes[#nodes], buf, metadata[id])
           ranges[#ranges + 1] = {
             start_row = first[1],
             start_col = first[2],

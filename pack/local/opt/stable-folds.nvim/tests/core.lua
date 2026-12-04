@@ -193,6 +193,22 @@ t.test("removed marks are deleted and new baselines do not auto-open folds", fun
   })
 end)
 
+t.test("flat folds can start implicitly and occupy either coordinate during a line edit", function()
+  local positions = {
+    { id = 1, header = "first", old_line = 1, line = 1, new = false },
+    { id = 2, header = "nested", old_line = 2, line = 5, new = false },
+    { id = 3, header = "second", old_line = 4, line = 7, new = false },
+    { id = 4, header = "adjacent", old_line = 5, line = 8, new = false },
+  }
+  local starts = tracking.flat_capture_rows(positions, { "1", "1", "0", "1", ">1" }, {
+    start_row = 2,
+    start_col = 0,
+    old_rows = 0,
+    new_rows = 3,
+  })
+  t.equal(starts, { [1] = true, [4] = true, [5] = true, [7] = true, [8] = true })
+end)
+
 t.test("snapshot identity ignores window options but includes tick, filetype and language", function()
   local context = {
     buf = 1,

@@ -122,6 +122,27 @@ test("entering and leaving Insert without editing preserves states", function()
   closed("n")
 end)
 
+test("flat splits retain independent states across inline edits, linewise paste and undo", function()
+  execute([[
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      vim.api.nvim_win_call(win, function()
+        vim.wo.foldnestmax = 1
+        vim.cmd("2foldclose | 7foldclose")
+        if win == vim.g.stable_folds_test_open_window then vim.cmd("2foldopen") end
+      end)
+    end
+    vim.fn.setreg("a", { "-- one", "-- two" }, "V")
+  ]])
+  input("Atyped")
+  closed("i", true)
+  input("<Esc>u")
+  closed("n", true)
+  input('"ap')
+  closed("n", true)
+  input("u")
+  closed("n", true)
+end, true)
+
 test("inserting newlines at the start of the preceding comment preserves states", function()
   input("i<CR><CR>")
   closed("i")

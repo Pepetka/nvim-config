@@ -93,6 +93,34 @@ function M.shifted(positions, edit)
   return result
 end
 
+---Inspect explicit and implicit flat starts at either native coordinate.
+---Headers touching a replacement may also collapse onto its boundary.
+---@param positions StableFoldsPosition[]
+---@param levels string[]
+---@param edit StableFoldsEdit
+---@return table<integer, boolean>
+function M.flat_capture_rows(positions, levels, edit)
+  local starts = {}
+  local first = edit.start_row + 1
+  for _, mark in ipairs(positions) do
+    local row = mark.old_line or mark.line
+    if
+      row
+      and (
+        levels[row] == ">1"
+        or (levels[row] == "1" and (row == 1 or levels[row - 1] == "0"))
+        or (row >= first and row <= first + edit.old_rows)
+      )
+    then
+      starts[row] = true
+      if mark.line then
+        starts[mark.line] = true
+      end
+    end
+  end
+  return starts
+end
+
 ---Map pre-edit window state to the current visible starts by stable identity.
 ---@param positions StableFoldsPosition[]
 ---@param states? table<integer, boolean>

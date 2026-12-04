@@ -190,6 +190,10 @@ keep folds stable until the safe text-change event commits a fresh parse. State
 inspection and window option changes use `:noautocmd setlocal`, so refreshes emit
 no `OptionSet` events.
 
+With `foldnestmax=1`, edits inspect only headers that can start a native fold
+in that window or intersect the changed lines. Single-line edits can read these
+flags directly. Each split retains its own open and closed folds.
+
 `tests/interactive.lua` drives a separate embedded Neovim through real RPC input,
 without manually firing editing autocommands. It covers `o`/`O`, mode transitions,
 multiline input, deletion, register/linewise/bracketed/streamed paste, undo/redo,
