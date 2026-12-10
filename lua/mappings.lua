@@ -163,10 +163,3 @@ map("i", "<C-b>", "<ESC>^i", map_opts("Edit: Move to beginning of line"))
 map("i", "<C-e>", "<End>", map_opts("Edit: Move to end of line"))
 map("i", "<C-h>", "<Left>", map_opts("Edit: Move left"))
 map("i", "<C-l>", "<Right>", map_opts("Edit: Move right"))
-
--- ═══════════════════════════════════════════════════════════════
---  External
--- ═══════════════════════════════════════════════════════════════
-map("n", "gx", function()
-  vim.ui.open(vim.fn.expand("<cfile>"))
-end, map_opts("General: Open URL or file under cursor"))

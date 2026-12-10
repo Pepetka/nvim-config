@@ -4,7 +4,7 @@
 vim.api.nvim_create_autocmd("TextYankPost", {
   desc = "Highlight when yanking (copying) text",
   callback = function()
-    vim.hl.on_yank()
+    vim.hl.hl_op()
   end,
 })
 
@@ -26,7 +26,7 @@ vim.api.nvim_create_autocmd("FileType", {
 ---context are visible in the nvim-bqf preview.
 ---@param info table
 ---@return string[]
-_G.user_qf_textfunc = function(info)
+vim.o.quickfixtextfunc = function(info)
   local list
   if info.quickfix == 1 then
     list = vim.fn.getqflist({ id = info.id, items = 0, title = 1 })
@@ -45,13 +45,11 @@ _G.user_qf_textfunc = function(info)
     local item = list.items[i]
     if item then
       local name = item.bufnr > 0 and vim.api.nvim_buf_get_name(item.bufnr) or item.filename
-      table.insert(lines, vim.fn.fnamemodify(name, ":t"))
+      table.insert(lines, vim.fn.fnamemodify(name or "", ":t"))
     end
   end
   return lines
 end
-
-vim.o.qftf = "v:lua.user_qf_textfunc"
 
 local BIGFILE_SIZE = 1.5 * 1024 * 1024
 local BIGFILE_LINE_LENGTH = 1000
@@ -155,24 +153,35 @@ vim.api.nvim_create_autocmd("BufWritePre", {
   end,
 })
 
-local auto_read_group = vim.api.nvim_create_augroup("auto_read", { clear = true })
+local autoread_group = vim.api.nvim_create_augroup("AutoreadMissingFiles", { clear = true })
+local missing_files = {}
 
+-- The native watcher stops when the file is deleted and resumes on the next read or write.
 vim.api.nvim_create_autocmd("FileChangedShellPost", {
-  desc = "Notify when buffer is reloaded from disk",
-  pattern = "*",
-  group = auto_read_group,
-  callback = function()
-    vim.notify("File changed on disk. Buffer reloaded!", vim.log.levels.WARN)
+  group = autoread_group,
+  callback = function(ev)
+    local path = vim.api.nvim_buf_get_name(ev.buf)
+    if not vim.uv.fs_stat(path) then
+      missing_files[ev.buf] = path
+    end
   end,
 })
-
-vim.api.nvim_create_autocmd({ "FocusGained", "CursorHold" }, {
-  desc = "Check for external file changes",
-  pattern = "*",
-  group = auto_read_group,
+vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost", "BufFilePost", "BufUnload" }, {
+  group = autoread_group,
+  callback = function(ev)
+    missing_files[ev.buf] = nil
+  end,
+})
+vim.api.nvim_create_autocmd({ "CursorHold", "FocusGained" }, {
+  group = autoread_group,
+  nested = true,
   callback = function()
-    if vim.fn.getcmdwintype() == "" then
-      vim.cmd("checktime")
+    for buf, path in pairs(missing_files) do
+      if not vim.api.nvim_buf_is_loaded(buf) or vim.api.nvim_buf_get_name(buf) ~= path then
+        missing_files[buf] = nil
+      elseif vim.nonnil(vim.bo[buf].autoread, vim.go.autoread) and vim.uv.fs_stat(path) then
+        vim.cmd.checktime(buf)
+      end
     end
   end,
 })
@@ -204,83 +213,26 @@ vim.api.nvim_create_autocmd("BufEnter", {
   end,
 })
 
--- ═══════════════════════════════════════════════════════════════
---  User commands
--- ═══════════════════════════════════════════════════════════════
-vim.api.nvim_create_user_command("PackClean", function()
-  local to_delete = {}
-  for _, p in ipairs(vim.pack.get()) do
-    if not p.active then
-      table.insert(to_delete, p.spec.name)
-    end
-  end
-
-  if #to_delete == 0 then
-    vim.notify("No unused plugins to clean", vim.log.levels.INFO)
-    return
-  end
-
-  vim.pack.del(to_delete, { force = true })
-end, { desc = "Remove unused vim.pack plugins" })
-
-vim.api.nvim_create_user_command("PackUpdate", function(opts)
-  local names = {}
-  if opts.args and opts.args ~= "" then
-    names = vim.split(opts.args, "%s+")
-  end
-  vim.pack.update(#names > 0 and names or nil, { force = opts.bang, offline = false })
-end, { desc = "Update vim.pack plugins", nargs = "*", bang = true })
+vim.api.nvim_create_user_command(
+  "PackClean",
+  [[
+  try
+    packdel ++all
+  catch /^Vim(packdel):E5809:/
+    echomsg "No unused plugins to clean"
+  endtry
+]],
+  { desc = "Remove unused vim.pack plugins" }
+)
+vim.api.nvim_create_user_command("PackUpdate", "packupdate<bang> <args>", {
+  desc = "Update vim.pack plugins",
+  nargs = "*",
+  bang = true,
+})
 
 -- ═══════════════════════════════════════════════════════════════
---  LSP commands
+--  TypeScript LSP commands
 -- ═══════════════════════════════════════════════════════════════
-local function get_clients_by_name(name)
-  local clients = vim.lsp.get_clients()
-  if not name or name == "" then
-    return clients
-  end
-  return vim.tbl_filter(function(client)
-    return client.name == name
-  end, clients)
-end
-
-vim.api.nvim_create_user_command("LspRestart", function(opts)
-  local name = opts.args ~= "" and opts.args or nil
-  local clients = get_clients_by_name(name)
-  if #clients == 0 then
-    vim.notify("No LSP clients to restart" .. (name and " (" .. name .. ")" or ""), vim.log.levels.WARN)
-    return
-  end
-  for _, client in ipairs(clients) do
-    client:stop(true)
-    vim.lsp.enable(client.name, true)
-  end
-  vim.notify("LSP restarted" .. (name and " (" .. name .. ")" or ""), vim.log.levels.INFO)
-end, { desc = "Restart LSP client(s)", nargs = "?", complete = "shellcmd" })
-
-vim.api.nvim_create_user_command("LspStop", function(opts)
-  local name = opts.args ~= "" and opts.args or nil
-  local clients = get_clients_by_name(name)
-  if #clients == 0 then
-    vim.notify("No LSP clients to stop" .. (name and " (" .. name .. ")" or ""), vim.log.levels.WARN)
-    return
-  end
-  for _, client in ipairs(clients) do
-    client:stop()
-  end
-  vim.notify("LSP stopped" .. (name and " (" .. name .. ")" or ""), vim.log.levels.INFO)
-end, { desc = "Stop LSP client(s)", nargs = "?", complete = "shellcmd" })
-
-vim.api.nvim_create_user_command("LspStart", function(opts)
-  local name = opts.args ~= "" and opts.args or nil
-  if not name then
-    vim.notify("LSP server name required", vim.log.levels.WARN)
-    return
-  end
-  vim.lsp.enable(name, true)
-  vim.notify("LSP started (" .. name .. ")", vim.log.levels.INFO)
-end, { desc = "Start LSP server", nargs = "?" })
-
 vim.api.nvim_create_user_command("TsLspSwitch", function()
   require("utils.ts_lsp").switch()
 end, { desc = "Switch TypeScript LSP for the current project" })

@@ -27,7 +27,10 @@ end
 
 local function nearest(dir, names)
   local stop = vim.fs.root(dir, ".git")
-  return vim.fs.find(names, { path = dir, upward = true, stop = stop and vim.fs.dirname(stop), type = "file" })[1]
+  return vim.fs.find(
+    names,
+    { path = dir, upward = true, stop = stop and vim.fs.dirname(stop), type = "file", follow = true }
+  )[1]
 end
 
 lint.linters.zsh = {

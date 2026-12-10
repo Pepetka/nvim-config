@@ -63,14 +63,14 @@ vim.api.nvim_create_autocmd("BufWritePost", {
   pattern = { "*.js", "*.ts" },
   callback = function(args)
     local path = vim.api.nvim_buf_get_name(args.buf)
-    local uri = vim.uri_from_fname(path)
+    local uri = vim.uri.from_fname(path)
     for _, client in ipairs(vim.lsp.get_clients({ name = "svelte" })) do
       local roots = {}
       if client.config.root_dir then
         roots[#roots + 1] = client.config.root_dir
       end
       for _, folder in ipairs(client.workspace_folders or {}) do
-        roots[#roots + 1] = vim.uri_to_fname(folder.uri)
+        roots[#roots + 1] = vim.uri.to_fname(folder.uri)
       end
       for _, root in ipairs(roots) do
         if vim.fs.relpath(root, path) then
@@ -125,12 +125,6 @@ vim.api.nvim_create_autocmd("LspAttach", {
     map("n", "grn", vim.lsp.buf.rename, opts("Rename Symbol"))
     map({ "n", "v" }, "<leader>la", vim.lsp.buf.code_action, opts("Code Action"))
 
-    map("n", "]d", function()
-      vim.diagnostic.jump({ count = 1 })
-    end, opts("Next Diagnostic"))
-    map("n", "[d", function()
-      vim.diagnostic.jump({ count = -1 })
-    end, opts("Previous Diagnostic"))
     map("n", "<leader>ld", vim.diagnostic.open_float, opts("Show Line Diagnostic"))
   end,
 })

@@ -3,6 +3,7 @@ package.path = directory .. "../lua/?.lua;" .. directory .. "?.lua;" .. package.
 local rules = require("dashboard.core.config")
 local blocks = require("dashboard.core.blocks")
 local layout = require("dashboard.core.layout")
+local cached_measure = require("dashboard.core.measure").cached
 local nav = require("dashboard.core.navigation")
 local styles = require("dashboard.core.styles")
 local keys = require("dashboard.core.keys")
@@ -332,7 +333,7 @@ end)
 
 t.test("measurement cache retains zero widths and retries failures", function()
   local calls = 0
-  local cached = require("dashboard.core.measure").cached(function(text)
+  local cached = cached_measure(function(text)
     calls = calls + 1
     if text == "error" and calls == 3 then
       error("measurement failed")

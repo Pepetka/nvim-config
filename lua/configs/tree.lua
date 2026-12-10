@@ -187,8 +187,7 @@ local function on_attach(bufnr)
 end
 
 nvimtree.setup({
-  disable_netrw = true,
-  hijack_netrw = true,
+  hijack_netrw = false,
   hijack_cursor = true,
   sync_root_with_cwd = true,
   prefer_startup_root = false,

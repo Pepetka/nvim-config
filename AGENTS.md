@@ -1,6 +1,6 @@
 # Project Overview
 
-Personal Neovim configuration (Lua, Neovim 0.12+, `vim.pack`). Targets the live config directory at `~/.config/nvim`.
+Personal Neovim configuration (Lua, Neovim 0.13+, `vim.pack`). Targets the live config directory at `~/.config/nvim`.
 
 ## Technology Stack
 
@@ -30,10 +30,10 @@ including when command completion or session restoration requests those settings
 ## Key Files
 
 - `init.lua` — entry point
-- `lua/options.lua` — `vim.opt` / `vim.g`
+- `lua/options.lua` — editor options and globals
 - `lua/mappings.lua` — global leader maps (`<leader>` = space, `<localleader>` = `\`)
 - `lua/core.lua` — autocommands and user commands
-  (`:PackClean`, `:PackUpdate`, `:LspRestart`, `:LspStop`, `:LspStart`, `:TsLspSwitch`, `:TsLspAuto`, `:TsLspInfo`)
+  (`:PackClean`, `:PackUpdate`, `:TsLspSwitch`, `:TsLspAuto`, `:TsLspInfo`)
 - `lua/plugins/groups/*.lua` — plugin specs
 - `lua/configs/*.lua` — per-plugin setup
 - `lsp/*.lua` — server configs loaded by `vim.lsp.config` in `lua/configs/lsp.lua`
@@ -93,6 +93,8 @@ No build step. Package-info has focused Node and headless Neovim tests
   recording, splits, floats, per-event renders and progress with `tsgo`, `vtsls` and Oxlint in a real RPC UI
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/lualine_startup.lua` — native TUI startup without a black band
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/workflow_startup.lua` — first use of DAP and Diffview from commands, completion and Lua
+- `NVIM_LOG_FILE=/dev/null nvim --headless -u ./init.lua -i NONE -n -c 'lua dofile("tests/native_config.lua")'` — native file watching, package commands, link targets and quickfix rendering
+- `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/pack_clean.lua` — repeatable cleanup of inactive packages in an isolated package directory
 - `NVIM_LOG_FILE=/dev/null nvim --clean --headless -i NONE -n -l tests/gitsigns_blame.lua` — open a commit from blame with `e` and close it with `<leader>x`
 - `NVIM_LOG_FILE=/dev/null nvim --headless -u NONE -i NONE -n -l tests/image.lua` — image buffers, fzf previews and
   Kitty placements in a native TUI; requires ImageMagick and fzf
@@ -100,9 +102,10 @@ No build step. Package-info has focused Node and headless Neovim tests
 - `stylua .` — apply formatting
 - `:source %` (`<leader>rs`) — reload current file
 - `:restart` (`<leader>re`) — restart Neovim
+- `:lsp enable <config>` enables a server configuration. `:lsp stop` and `:lsp restart` act on clients attached to the current buffer.
 - `:TsLspSwitch` (`<leader>lT`) — override the TS server for the current project; `:TsLspAuto` (`<leader>lA`) restores automatic selection
-- `:PackClean` — remove unused `vim.pack` plugins
-- `:PackUpdate [plugins...][!]` — update plugins
+- `:PackClean` (`:packdel ++all`) — remove inactive `vim.pack` plugins
+- `:PackUpdate[!] [plugins...]` (`:packupdate[!] [plugins...]`) — update plugins
 - `:PackageInfo`, `:PackageInfoRefresh[!]`, `:PackageInfoToggle`, `:PackageInfoStatus` — dependency information
 
 Package-info requires Node >=22.18 and npm to bootstrap its isolated helper under `stdpath("data")/package-info`.
@@ -212,7 +215,7 @@ For the full mapping list see `lua/mappings.lua` and `lua/configs/*.lua`.
 
 ## Security Considerations
 
-- `opt.modeline = false` in `lua/options.lua`.
+- `vim.o.modeline = false` in `lua/options.lua`.
 - External providers for Node, Python, Perl, and Ruby are disabled (`g.loaded_*_provider = 0`).
 - Plugins are pinned in `nvim-pack-lock.json`.
 - Files in `node_modules/` are skipped by the linter.

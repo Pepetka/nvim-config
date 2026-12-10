@@ -186,7 +186,7 @@ local ok, err = xpcall(function()
         if
           observed
           and method == "textDocument/diagnostic"
-          and params.textDocument.uri == vim.uri_from_bufnr(observed)
+          and params.textDocument.uri == vim.uri.from_buf(observed)
           and vim.lsp.util.buf_versions[observed] == version
         then
           pulls = pulls + 1
@@ -215,7 +215,7 @@ local ok, err = xpcall(function()
     return has_message(regular, "never reassigned")
   end, "unsaved Oxlint diagnostics")
   local oxlint = assert(vim.lsp.get_clients({ bufnr = regular, name = "oxlint" })[1])
-  local method, doc = "textDocument/diagnostic", { textDocument = { uri = vim.uri_from_bufnr(regular) } }
+  local method, doc = "textDocument/diagnostic", { textDocument = { uri = vim.uri.from_buf(regular) } }
   observed, version = regular, vim.lsp.util.buf_versions[regular]
   assert(oxlint:request(method, doc, nil, regular))
   vim.cmd.write()

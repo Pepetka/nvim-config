@@ -121,11 +121,9 @@ Built around the native `vim.pack` plugin manager, native LSP, and a curated set
 
 ## Requirements
 
-- **Neovim** >= 0.12 (tested on 0.12.4)
+- **Neovim** >= 0.13
 - **Git** — required by `vim.pack` and Mason
 - A **Nerd Font** — for icons in the file tree, statusline, and pickers
-
-This config uses the built-in `vim.pack` plugin manager that are only available in Neovim 0.12 and later.
 
 ### Optional CLI tools
 
@@ -263,6 +261,9 @@ languages have LSP, Treesitter, and formatting/linting support out of the box:
 | Rust                | —                                     | Treesitter support                                |
 | YAML / TOML / XML   | —                                     | Treesitter support                                |
 
+Use `:lsp enable <config>` to enable a language server configuration. `:lsp restart` and `:lsp stop` act on clients
+attached to the current buffer. Add a client name to target all running instances with that name.
+
 CSS-in-JS template literals (styled-components / Emotion) use a dedicated `blink.cmp` source with `cssls`,
 independently of the TypeScript server. CSS properties and values complete inside `styled`,
 `css`, `keyframes`, and `createGlobalStyle` templates, while `${...}` retains TypeScript completion.
@@ -318,7 +319,7 @@ a stylesheet with `@import "tailwindcss"`; no Tailwind or PostCSS config file is
 - **Inline diagnostics** with `tiny-inline-diagnostic.nvim`
 - **TODO/FIXME highlighting** with `todo-comments.nvim`
 - **Polished message UI** with `noice.nvim`
-- **File tree on the right** with `nvim-tree` (`netrw` is disabled)
+- **File browsing** with the native directory buffer for `nvim .` and `:edit {directory}`. `<leader>e` opens `nvim-tree` on the right, and `:Explore` opens netrw.
 - **Live theme switching** via the shared engine, with directory watching and a one-second fallback
 - **Better Escape** — `jk`, `kj`, `jj` act as Escape in insert/visual modes
 
@@ -364,6 +365,9 @@ Leader is `<Space>`, local leader is `\`.
 | `<leader>fk`                    | Keymaps                                    |
 | `<leader>ch`                    | Toggle interactive cheatsheet              |
 | `s` + two characters            | Leap to target                             |
+| `il`                            | Current line without outer whitespace      |
+| `al`                            | Whole buffer (linewise)                    |
+| `iL{id}` / `aL{id}`             | Inside / around the previous text object   |
 | `<leader>e` / `<C-n>`           | Open / toggle file tree                    |
 | `<leader>go`                    | Open diffview                              |
 | `<leader>lf`                    | Format buffer                              |
@@ -372,7 +376,8 @@ Leader is `<Space>`, local leader is `\`.
 | `<leader>lT`                    | Switch TypeScript LSP for current project  |
 | `<leader>lA` / `<leader>lI`     | Restore automatic TS LSP / show its status |
 | `gd`, `gD`, `grr`, `gri`, `grt` | LSP navigation                             |
-| `]d`, `[d`                      | Next / previous diagnostic                 |
+| `]d`, `[d`                      | Next / previous diagnostic (with count)    |
+| `gx`                            | Open the link or file under the cursor     |
 | `<leader>id`                    | Toggle inline diagnostics                  |
 | `<leader>qd`                    | Buffer diagnostics (Trouble)               |
 | `<leader>qx`                    | Workspace diagnostics (Trouble)            |
@@ -409,20 +414,20 @@ For the full list, see `lua/mappings.lua` and `lua/configs/*.lua`.
 - [ ] Install `rg`, `fd`, `bat`, and `fzf` for the best `fzf-lua` experience.
 - [ ] Open `:Mason` and install the linters and formatters you need (`prettierd`, `stylua`, `shfmt`, etc.).
 - [ ] If you plan to debug JS/TS, install `js-debug-adapter` via `:Mason`.
-- [ ] Verify that the lsp and treesitter parsers were installed automatically (run `:LspInfo` and `:checkhealth nvim-treesitter`).
+- [ ] Check language servers with `:checkhealth vim.lsp` and parsers with `:checkhealth nvim-treesitter`.
 - [ ] On macOS run `theme install` from the matching dotfiles; use `theme auto`, `theme dark` or `theme light`. Authorize the Ghostty helper once with `theme authorize` for live terminal reload.
 - [ ] Run `:checkhealth` and fix any missing optional dependencies.
 - [ ] Press `<leader>ch` to open the cheatsheet and explore keymaps by mode.
 
 ## Updating
 
-Update plugins with:
+Update all plugins with `:PackUpdate`, an alias for `:packupdate`:
 
 ```vim
 :PackUpdate
 ```
 
-Remove unused plugins with:
+Remove unused plugins with `:PackClean`. It runs `:packdel ++all` and succeeds when there is nothing to remove.
 
 ```vim
 :PackClean

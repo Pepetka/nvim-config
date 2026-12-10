@@ -36,14 +36,29 @@ function M.install(callbacks)
         end
       end,
     })
-    api.nvim_create_autocmd({ "BufDelete", "BufWipeout", "BufFilePost", "BufWritePost", "BufModifiedSet", "BufAdd" }, {
+    local function buffer_changed(buf)
+      if callbacks.buffer then
+        callbacks.buffer(buf)
+      else
+        callbacks.changed()
+      end
+    end
+    local buffer_events = { "BufDelete", "BufWipeout", "BufFilePost", "BufWritePost", "BufAdd" }
+    if vim.fn.has("nvim-0.13") == 1 then
+      api.nvim_create_autocmd("OptionSet", {
+        group = group,
+        pattern = "modified",
+        callback = function()
+          buffer_changed(api.nvim_get_current_buf())
+        end,
+      })
+    else
+      buffer_events[#buffer_events + 1] = "BufModifiedSet"
+    end
+    api.nvim_create_autocmd(buffer_events, {
       group = group,
       callback = function(args)
-        if callbacks.buffer then
-          callbacks.buffer(args.buf)
-        else
-          callbacks.changed()
-        end
+        buffer_changed(args.buf)
       end,
     })
     api.nvim_create_autocmd("OptionSet", {

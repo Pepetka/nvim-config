@@ -76,7 +76,7 @@ return function()
         symbol.range, symbol.selectionRange = range, range
       else
         assert(method == "workspace/symbol", "Unexpected test LSP request: " .. method)
-        symbol.location = { uri = vim.uri_from_fname(filename), range = range }
+        symbol.location = { uri = vim.uri.from_fname(filename), range = range }
       end
       return { [client.id] = { result = { symbol } } }
     end

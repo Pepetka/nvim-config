@@ -73,7 +73,7 @@ function M.config(name, flag, start_rpc)
     end,
     handlers = {
       ["textDocument/publishDiagnostics"] = function(err, result, ctx)
-        local buf = result and vim.fn.bufnr(vim.uri_to_fname(result.uri))
+        local buf = result and vim.fn.bufnr(vim.uri.to_fname(result.uri))
         if buf and buf > 0 and vim.lsp.buf_is_attached(buf, ctx.client_id) then
           vim.lsp.diagnostic.on_publish_diagnostics(err, result, ctx)
         end
@@ -95,7 +95,7 @@ function M.config_written(path)
       and (vim.fs.relpath(root, path) or vim.fs.relpath(vim.fs.dirname(path), root))
     then
       client:notify(method, {
-        changes = { { uri = vim.uri_from_fname(path), type = vim.lsp.protocol.FileChangeType.Changed } },
+        changes = { { uri = vim.uri.from_fname(path), type = vim.lsp.protocol.FileChangeType.Changed } },
       })
     end
   end
@@ -134,11 +134,11 @@ function M.fixer(name)
         return callback(nil, lines)
       end
       local tick = vim.api.nvim_buf_get_changedtick(buf)
-      local doc = { uri = vim.uri_from_bufnr(buf) }
+      local doc = { uri = vim.uri.from_buf(buf) }
       local function unchanged()
         return vim.api.nvim_buf_is_loaded(buf)
           and tick == vim.api.nvim_buf_get_changedtick(buf)
-          and vim.uri_from_bufnr(buf) == doc.uri
+          and vim.uri.from_buf(buf) == doc.uri
       end
 
       local function request(method, params, handle)

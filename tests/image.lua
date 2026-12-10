@@ -149,6 +149,20 @@ local placements_code = [[
   return result
 ]]
 
+---@class ImageTestPlacement
+---@field id integer
+---@field buf integer
+---@field src string
+---@field image integer
+---@field visible boolean
+---@field hidden boolean
+---@field inline boolean
+---@field failed boolean
+---@field ready boolean
+---@field width integer
+---@field height integer
+
+---@return ImageTestPlacement[]
 local function placements(session)
   return run(session, placements_code)
 end
@@ -387,9 +401,12 @@ local function check_inline()
 
   keys(session, "Go![broken](broken.jpg)\27")
   await("Inline conversion did not fail", function()
-    return vim.iter(placements(session)):any(function(item)
-      return item.src == "broken.jpg" and item.failed
-    end)
+    for _, placement in ipairs(placements(session)) do
+      if placement.src == "broken.jpg" and placement.failed then
+        return true
+      end
+    end
+    return false
   end)
   vim.wait(200)
   assert(run(session, "return vim.bo.modified"), "A failed inline image dropped unsaved changes")

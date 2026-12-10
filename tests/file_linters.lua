@@ -82,6 +82,12 @@ local ok, err = xpcall(function()
   refreshed(md, previous)
   assert(#messages(md) == 0, "saving the config did not refresh the open Markdown file")
 
+  local rules = put("shared/markdown.cjs", { "module.exports = { default: false, MD018: true }" })
+  assert(vim.uv.fs_symlink(rules, root .. "/repo/sub/.markdownlint.cjs"))
+  local linked = open(put("repo/sub/linked.md", { "#Heading" }), "markdown")
+  refreshed(linked)
+  assert(#messages(linked) == 1 and messages(linked)[1]:find("MD018"), "nearest symlinked Markdown config was ignored")
+
   local pyfile = put("repo/sub/example.py", { "answer = 42" })
   local py = open(pyfile, "python")
   refreshed(py)
@@ -125,8 +131,9 @@ local ok, err = xpcall(function()
     vim.inspect(messages(zsh))
   )
 
-  put("repo/module/go.mod", { "module example.com/check", "", "go 1.24" })
+  local module = put("shared/go.mod", { "module example.com/check", "", "go 1.24" })
   put("repo/module/internal/sibling.go", { "package internal", "const sibling = 3" })
+  assert(vim.uv.fs_symlink(module, root .. "/repo/module/go.mod"))
   local gofile =
     put("repo/module/internal/main.go", { "package internal", "func Value() int { return sibling + missing }" })
   local go = open(gofile, "go")

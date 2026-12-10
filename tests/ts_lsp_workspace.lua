@@ -48,6 +48,19 @@ local function run()
     local shared = expect_client(buffers.a, "tsgo", root)
     assert(expect_client(buffers.b, "tsgo", root) == shared)
 
+    local ns = api.nvim_create_namespace("workspace diagnostics")
+    local diagnostics = {}
+    for _, col in ipairs({ 3, 7, 14 }) do
+      diagnostics[#diagnostics + 1] = { lnum = 0, col = col, message = "test diagnostic" }
+    end
+    vim.diagnostic.set(ns, buffers.b, diagnostics)
+    api.nvim_win_set_cursor(0, { 1, 0 })
+    vim.cmd.normal("3]d")
+    assert(api.nvim_win_get_cursor(0)[2] == 14, "3]d did not reach the third diagnostic")
+    vim.cmd.normal("2[d")
+    assert(api.nvim_win_get_cursor(0)[2] == 3, "2[d did not move back two diagnostics")
+    vim.diagnostic.reset(ns, buffers.b)
+
     vim.cmd.TsLspSwitch()
     expect_client(buffers.b, "vtsls", root .. "/b")
     assert(only_client(buffers.a, "tsgo", root) == shared, "switching b restarted a")

@@ -219,7 +219,7 @@ function M.new()
     local saved = { tabline = vim.o.tabline, showtabline = vim.o.showtabline }
     local group = api.nvim_create_augroup(group_name, { clear = true })
     local ok, err = pcall(function()
-      api.nvim_create_autocmd({
+      local change_events = {
         "BufEnter",
         "BufWinEnter",
         "WinEnter",
@@ -228,12 +228,22 @@ function M.new()
         "TabNewEntered",
         "TabClosed",
         "BufFilePost",
-        "BufModifiedSet",
         "BufWritePost",
         "FileType",
         "VimResized",
         "WinResized",
-      }, { group = group, callback = callbacks.changed })
+      }
+      if vim.fn.has("nvim-0.13") == 1 then
+        change_events[#change_events + 1] = "TabMoved"
+        api.nvim_create_autocmd("OptionSet", {
+          group = group,
+          pattern = "modified",
+          callback = callbacks.changed,
+        })
+      else
+        change_events[#change_events + 1] = "BufModifiedSet"
+      end
+      api.nvim_create_autocmd(change_events, { group = group, callback = callbacks.changed })
       api.nvim_create_autocmd("User", {
         group = group,
         pattern = { "TabBuffersChanged", "TabBuffersContextChanged" },

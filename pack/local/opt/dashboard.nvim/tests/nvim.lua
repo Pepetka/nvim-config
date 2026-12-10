@@ -192,7 +192,7 @@ test("native resize preserves relative block alignment across even and odd width
   vim.wait(30)
   local win = api.nvim_get_current_win()
   for _, width in ipairs({ 40, 41, 40 }) do
-    api.nvim_win_set_width(win, width)
+    vim.cmd("vertical resize " .. width)
     api.nvim_exec_autocmds("WinResized", {})
     vim.wait(30)
     t.equal(api.nvim_win_get_width(win), width)

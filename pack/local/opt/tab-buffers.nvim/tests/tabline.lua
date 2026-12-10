@@ -204,6 +204,7 @@ test("modified flags, rename, narrow rendering and resize update", function()
   end
   line.setup({ icons = false })
   vim.bo[a].modified = true
+  assert(rendered().str:find("first.lua ●", 1, true))
   api.nvim_buf_set_name(a, "/private/tmp/tabline-renamed.ts")
   assert(rendered().str:find("tabline-renamed.ts ●", 1, true))
   vim.o.columns = 20
@@ -248,10 +249,10 @@ test("icon colors apply to all, active or no buffers and survive clipping", func
     line.setup({ icon_colors = "all" })
     show(evil)
     assert(not line.render():find("Bad#Group", 1, true))
-    vim.o.columns = 8
+    vim.o.columns = 12
     api.nvim_exec_autocmds("VimResized", {})
     local narrow = rendered()
-    assert(narrow.width <= 8)
+    assert(narrow.width <= 12)
   end)
   package.loaded["nvim-web-devicons"] = provider
   assert(ok, err)
@@ -329,6 +330,10 @@ test("tab numbers and Diffview marker use handles after renumbering", function()
   drain()
   equal(api.nvim_get_current_tabpage(), review)
   assert(rendered().str:find("󰊢 3", 1, true))
+  if vim.fn.exists("##TabMoved") == 1 then
+    vim.cmd("tabmove 0")
+    assert(rendered().str:find("󰊢 1", 1, true), "Moving the active tab left its old number on the tabline")
+  end
   hooks.view_closed(observed)
   assert(not reviews.is_review(review))
 end)

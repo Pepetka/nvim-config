@@ -146,7 +146,7 @@ function M.new()
   ---@param allocation CssInJsAllocation
   ---@return string
   function adapter.uri(allocation)
-    return vim.uri_from_bufnr(assert(allocation.buf))
+    return vim.lsp.util.make_text_document_params(assert(allocation.buf)).uri
   end
   ---@param allocation CssInJsAllocation
   ---@param method CssInJsMethod

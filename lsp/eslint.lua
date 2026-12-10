@@ -19,7 +19,7 @@ config.settings = {
 config.before_init = function(_, client_config)
   local root = client_config.root_dir
   client_config.settings.useFlatConfig = require("utils.js_tools").project(root).eslint.flat
-  client_config.settings.workspaceFolder = { uri = vim.uri_from_fname(root), name = vim.fs.basename(root) }
+  client_config.settings.workspaceFolder = { uri = vim.uri.from_fname(root), name = vim.fs.basename(root) }
   client_config.settings.workingDirectory = { directory = root }
 end
 config.handlers["eslint/confirmESLintExecution"] = function()

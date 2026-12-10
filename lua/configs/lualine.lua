@@ -526,13 +526,15 @@ function M.setup()
 
   -- Window scope also covers ignored floats, which display the statusline of the window behind them.
   local group = vim.api.nvim_create_augroup("LualineRefresh", { clear = true })
+  local function refresh(args)
+    lualine.refresh({ scope = "window", place = { "statusline" }, force = args.event == "VimEnter" })
+  end
   vim.api.nvim_create_autocmd({
     "VimEnter",
     "WinEnter",
     "BufEnter",
     "FileType",
     "BufFilePost",
-    "BufModifiedSet",
     "FileChangedShellPost",
     "VimResized",
     "ModeChanged",
@@ -541,9 +543,12 @@ function M.setup()
     "LspDetach",
   }, {
     group = group,
-    callback = function(args)
-      lualine.refresh({ scope = "window", place = { "statusline" }, force = args.event == "VimEnter" })
-    end,
+    callback = refresh,
+  })
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = group,
+    pattern = "modified",
+    callback = refresh,
   })
   vim.api.nvim_create_autocmd("LspProgress", {
     group = group,

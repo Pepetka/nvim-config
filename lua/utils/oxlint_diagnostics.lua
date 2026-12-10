@@ -168,7 +168,7 @@ end
 function M.pull(client, buf, callback)
   local provider = client.server_capabilities.diagnosticProvider
   local params = {
-    textDocument = { uri = vim.uri_from_bufnr(buf) },
+    textDocument = { uri = vim.uri.from_buf(buf) },
     identifier = type(provider) == "table" and provider.identifier or nil,
   }
   local state = clients[client.rpc]

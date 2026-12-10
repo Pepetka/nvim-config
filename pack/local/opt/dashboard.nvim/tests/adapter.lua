@@ -103,8 +103,7 @@ t.test("changing dimensions recomputes layout and preserves selected action", fu
   assert(vim.wait(500, function()
     return vim.bo.filetype == "dashboard" and vim.api.nvim_get_current_buf() ~= vim.api.nvim_win_get_buf(base)
   end))
-  local win = vim.api.nvim_get_current_win()
-  vim.api.nvim_win_set_width(win, 20)
+  vim.cmd("vertical resize 20")
   vim.api.nvim_exec_autocmds("WinResized", {})
   vim.wait(30)
   t.equal(vim.bo.filetype, "dashboard")
@@ -282,7 +281,7 @@ t.test("resize skips unchanged geometry and explicit refresh still invokes provi
   vim.cmd.vsplit()
   vim.wait(30)
   before = calls
-  vim.api.nvim_win_set_width(0, 20)
+  vim.cmd("vertical resize 20")
   vim.api.nvim_exec_autocmds("WinResized", {})
   vim.wait(30)
   assert(calls > before)

@@ -77,10 +77,16 @@ end
 settle()
 test("unchanged edits and saves skip global scans, layout and redraw", function()
   reset()
-  for _, event in ipairs({ "TextChanged", "BufModifiedSet", "BufWritePost" }) do
+  for _, event in ipairs({ "TextChanged", "BufWritePost" }) do
     api.nvim_exec_autocmds(event, { buffer = first })
     settle()
   end
+  if vim.fn.has("nvim-0.13") == 1 then
+    api.nvim_exec_autocmds("OptionSet", { pattern = "modified" })
+  else
+    vim.cmd("doautocmd <nomodeline> BufModifiedSet")
+  end
+  settle()
   equal(reads, { facts = 3, windows = 0, widths = 0, icons = 0, redraws = 0 })
   equal(#buffers.buffers(), #entries)
 end)
